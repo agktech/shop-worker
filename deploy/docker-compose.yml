@@ -1,0 +1,61 @@
+# Shop Worker API — CasaOS Custom Install (Oracle server)
+#
+# HOW TO USE (see ORACLE_DEPLOY.md for the full steps):
+#  1. Create the Google OAuth web client first (needs Asif's Google sign-in).
+#     It gives GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET.
+#  2. Extract shop-worker-api.zip to /DATA/shop-worker-api in CasaOS Files.
+#  3. Paste this whole file into CasaOS Apps -> Custom Install, replacing the
+#     PASTE_... placeholders. Keep the single quotes around secrets.
+#  4. Install. The api container installs its dependencies on first boot,
+#     runs the database migrations, then starts. Postgres stores its data
+#     in /DATA/shop-worker/postgres.
+#  5. Add the DNS record + NPM proxy host (see ORACLE_DEPLOY.md), then check
+#     https://shopworker-api.agktech.online/api/health returns {"ok":true,"db":true}.
+#
+# REQUIRES BEFORE INSTALL:
+#  - DNS A record: shopworker-api.agktech.online -> 89.168.66.145
+#  - Nothing else already using host port 8788.
+#  - The Google OAuth client redirect URI must be exactly:
+#    https://shopworker-api.agktech.online/api/auth/callback
+services:
+  postgres:
+    image: postgres:17
+    container_name: shopworker-db
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=shopworker
+      - POSTGRES_PASSWORD='PASTE_POSTGRES_PASSWORD_HERE'
+      - POSTGRES_DB=shopworker
+    volumes:
+      - /DATA/shop-worker/postgres:/var/lib/postgresql/data
+    # No ports published: only the api container on the same network can reach it.
+
+  api:
+    image: node:20-slim
+    container_name: shopworker-api
+    working_dir: /app
+    command: ["sh", "/app/start.sh"]
+    depends_on:
+      - postgres
+    volumes:
+      - /DATA/shop-worker-api:/app
+    # Localhost-only, for checks from the CasaOS Terminal.
+    # The public route is through NPM (see ORACLE_DEPLOY.md) — 8788 is NOT
+    # opened to the internet.
+    ports:
+      - "127.0.0.1:8788:8788"
+    environment:
+      - PORT=8788
+      - DATABASE_URL=postgres://shopworker:'PASTE_POSTGRES_PASSWORD_HERE'@postgres:5432/shopworker
+      - GOOGLE_CLIENT_ID='PASTE_GOOGLE_CLIENT_ID_HERE'
+      - GOOGLE_CLIENT_SECRET='PASTE_GOOGLE_CLIENT_SECRET_HERE'
+      - GOOGLE_REDIRECT_URI=https://shopworker-api.agktech.online/api/auth/callback
+      - SESSION_SECRET='PASTE_SESSION_SECRET_HERE'
+      - ENCRYPTION_KEY='PASTE_ENCRYPTION_KEY_HERE'
+      - OWNER_EMAILS=asifgkazi@gmail.com,agktech25@gmail.com
+      - CORS_ORIGIN='PASTE_PAGES_URL_HERE'
+      - API_PUBLIC_URL=https://shopworker-api.agktech.online
+      # Optional: our own Gemini key, used only when a customer has no key yet.
+      # Leave empty to force every customer to paste their own key first.
+      - GEMINI_FALLBACK_KEY=
+    restart: unless-stopped
