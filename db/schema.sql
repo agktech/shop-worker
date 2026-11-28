@@ -1,0 +1,104 @@
+-- Shop Worker — database schema (Postgres, own server on Oracle).
+-- Run by the API on boot (idempotent) and by hand with psql.
+-- Version 1 — Phase 1, 29 Nov 2026.
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- Plans (seeded by the API on boot; prices are Asif's call, never edited here)
+CREATE TABLE IF NOT EXISTS plans (
+  id          TEXT PRIMARY KEY,          -- 'trial' | 'regular' | 'plus'
+  name        TEXT NOT NULL,
+  price_cents INTEGER NOT NULL,          -- monthly, USD cents; trial = 0
+  summaries_per_month INTEGER,           -- NULL = no monthly cap (trial uses trial_cap)
+  trial_cap   INTEGER,                   -- trial only: 20 summaries in 7 days
+  check_minutes INTEGER NOT NULL,        -- smallest timer the plan allows
+  whatsapp    BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Customers (one row per shop)
+CREATE TABLE IF NOT EXISTS customers (
+  id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  google_sub            TEXT UNIQUE,
+  email                 TEXT NOT NULL UNIQUE,
+  name                  TEXT,
+  shop_name             TEXT,
+  business_type         TEXT NOT NULL DEFAULT 'shop',  -- shop|doctor|hotel|tutor|trader
+  plan_id               TEXT NOT NULL REFERENCES plans(id) DEFAULT 'trial',
+  status                TEXT NOT NULL DEFAULT 'trial',
+  -- status: trial | active | blocked | trial_ended
+  trial_started_at      TIMESTAMPTZ,
+  trial_ends_at         TIMESTAMPTZ,
+  plan_started_at       TIMESTAMPTZ,
+  billing_cycle         TEXT NOT NULL DEFAULT 'monthly', -- monthly | yearly
+  grace_until           TIMESTAMPTZ,
+  auto_enabled          BOOLEAN NOT NULL DEFAULT TRUE,
+  check_interval_minutes INTEGER NOT NULL DEFAULT 30,
+  token_limit_monthly   INTEGER NOT NULL DEFAULT 1000000,
+  gmail_connected       BOOLEAN NOT NULL DEFAULT FALSE,
+  gmail_expires_at      TIMESTAMPTZ,
+  gmail_refresh_token   TEXT,              -- AES-256-GCM, see server crypto.js
+  gmail_access_token    TEXT,              -- AES-256-GCM, short-lived
+  gmail_token_expiry    TIMESTAMPTZ,
+  gemini_key            TEXT,              -- AES-256-GCM, customer's own free key
+  last_checked_at       TIMESTAMPTZ,
+  reminder_sent_at      TIMESTAMPTZ,
+  created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Summaries (one row per summary made)
+CREATE TABLE IF NOT EXISTS summaries (
+  id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  customer_id      UUID NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  headline         TEXT NOT NULL,
+  body             TEXT NOT NULL,
+  new_orders       INTEGER NOT NULL DEFAULT 0,
+  questions        INTEGER NOT NULL DEFAULT 0,
+  tokens_used      INTEGER NOT NULL DEFAULT 0,
+  sent_via         TEXT NOT NULL DEFAULT 'page',  -- page | email
+  source_message_ids TEXT[] NOT NULL DEFAULT '{}'
+);
+
+-- Tokens (monthly rollup per customer; updated on every summary)
+CREATE TABLE IF NOT EXISTS tokens (
+  customer_id    UUID NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  month          TEXT NOT NULL,           -- 'YYYY-MM'
+  tokens_used    BIGINT NOT NULL DEFAULT 0,
+  summaries_count INTEGER NOT NULL DEFAULT 0,
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (customer_id, month)
+);
+
+-- Orders (the order book; one row per order found in an email)
+CREATE TABLE IF NOT EXISTS orders (
+  id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  customer_id      UUID NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  gmail_message_id TEXT NOT NULL,
+  received_at      TIMESTAMPTZ,
+  customer_name    TEXT,
+  order_text       TEXT NOT NULL,
+  amount           NUMERIC(12,2),
+  currency         TEXT NOT NULL DEFAULT 'AED',
+  source           TEXT NOT NULL DEFAULT 'Gmail',  -- Gmail | WhatsApp
+  status           TEXT NOT NULL DEFAULT 'New',    -- New | Processing | Completed
+  extra            JSONB NOT NULL DEFAULT '{}',     -- business-type fields
+  dedup_key        TEXT NOT NULL,                  -- hash of customer+item+amount+date: same order twice = one row
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (customer_id, gmail_message_id),
+  UNIQUE (customer_id, dedup_key)
+);
+
+-- Blocked (who is blocked, why, since when)
+CREATE TABLE IF NOT EXISTS blocked (
+  customer_id  UUID PRIMARY KEY REFERENCES customers(id) ON DELETE CASCADE,
+  reason       TEXT NOT NULL,
+  blocked_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  blocked_by   TEXT NOT NULL DEFAULT 'system'
+);
+
+CREATE INDEX IF NOT EXISTS idx_summaries_customer_created ON summaries (customer_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_customer_created ON orders (customer_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_customer_status ON orders (customer_id, status);
+CREATE INDEX IF NOT EXISTS idx_customers_plan_status ON customers (plan_id, status);
