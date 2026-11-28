@@ -1,0 +1,377 @@
+// Shop Worker server — HTTP API routes.
+// Plain Node http, no framework. JSON in, JSON out.
+// Auth: signed session cookie (see crypto.js). Owner = email on the list.
+const crypto = require('node:crypto');
+const config = require('./config');
+const db = require('./db');
+const google = require('./google');
+const gmail = require('./gmail');
+const worker = require('./worker');
+const limits = require('./limits');
+const { encrypt, decrypt, signSession, verifySession } = require('./crypto');
+
+function json(res, status, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) });
+  res.end(body);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', (c) => { data += c; if (data.length > 1e6) req.destroy(); });
+    req.on('end', () => {
+      if (!data) return resolve({});
+      try { resolve(JSON.parse(data)); } catch { reject(new Error('bad json')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+function parseCookies(req) {
+  const out = {};
+  for (const part of (req.headers.cookie || '').split(';')) {
+    const [k, ...v] = part.trim().split('=');
+    if (k) out[k] = decodeURIComponent(v.join('='));
+  }
+  return out;
+}
+
+function setSession(res, payload) {
+  const cookie = signSession(config.sessionSecret, payload);
+  const attrs = ['Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=2592000']; // 30 days
+  if (config.apiPublicUrl.startsWith('https://')) attrs.push('Secure');
+  res.setHeader('Set-Cookie', `sw_session=${cookie}; ${attrs.join('; ')}`);
+}
+
+async function requireSession(req) {
+  const payload = verifySession(config.sessionSecret, parseCookies(req).sw_session);
+  if (!payload) return null;
+  const { rows } = await db.query(`SELECT * FROM customers WHERE id=$1`, [payload.sub]);
+  return rows[0] || null;
+}
+
+function isOwner(customer) {
+  return customer && config.ownerEmails.includes((customer.email || '').toLowerCase());
+}
+
+function publicCustomer(c) {
+  return {
+    id: c.id, email: c.email, name: c.name, shopName: c.shop_name,
+    businessType: c.business_type, plan: c.plan_id, status: c.status,
+    trialEndsAt: c.trial_ends_at, autoEnabled: c.auto_enabled,
+    checkIntervalMinutes: c.check_interval_minutes,
+    tokenLimitMonthly: c.token_limit_monthly,
+    gmailConnected: c.gmail_connected,
+    gmailDaysLeft: google.gmailDaysLeft(c),
+    hasGeminiKey: Boolean(c.gemini_key),
+    isOwner: isOwner(c),
+  };
+}
+
+async function usageFor(customerId) {
+  const month = limits.monthKey();
+  const today = new Date().toISOString().slice(0, 10);
+  const m = await db.query(
+    `SELECT tokens_used, summaries_count FROM tokens WHERE customer_id=$1 AND month=$2`,
+    [customerId, month],
+  );
+  const t = await db.query(
+    `SELECT COALESCE(SUM(tokens_used),0)::int AS n, COUNT(*)::int AS c FROM summaries
+      WHERE customer_id=$1 AND created_at::date=$2`,
+    [customerId, today],
+  );
+  const trial = await db.query(
+    `SELECT COUNT(*)::int AS n FROM summaries WHERE customer_id=$1
+      AND created_at >= (SELECT trial_started_at FROM customers WHERE id=$1)`,
+    [customerId],
+  );
+  const ordersToday = await db.query(
+    `SELECT COUNT(*)::int AS n FROM orders WHERE customer_id=$1 AND created_at::date=$2`,
+    [customerId, today],
+  );
+  const unanswered = await db.query(
+    `SELECT COUNT(*)::int AS n FROM summaries WHERE customer_id=$1 AND questions > 0 AND created_at::date=$2`,
+    [customerId, today],
+  );
+  return {
+    monthTokens: m.rows[0]?.tokens_used || 0,
+    monthSummaries: m.rows[0]?.summaries_count || 0,
+    todayTokens: t.rows[0]?.n || 0,
+    trialUsed: trial.rows[0]?.n || 0,
+    ordersToday: ordersToday.rows[0]?.n || 0,
+    unansweredToday: unanswered.rows[0]?.n || 0,
+  };
+}
+
+async function handle(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  const path = url.pathname;
+
+  // CORS for the Pages frontend (one origin only).
+  if (config.corsOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', config.corsOrigin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+  }
+
+  try {
+    if (path === '/api/health') {
+      let dbOk = false;
+      try { await db.query('SELECT 1'); dbOk = true; } catch { /* down */ }
+      return json(res, 200, { ok: true, db: dbOk, time: new Date().toISOString() });
+    }
+
+    // ---- Sign-in (Google) ----
+    if (path === '/api/auth/google' && req.method === 'GET') {
+      const state = crypto.randomBytes(16).toString('hex');
+      res.setHeader('Set-Cookie', `sw_oauth_state=${state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600`);
+      res.writeHead(302, { Location: google.authUrl(state) });
+      return res.end();
+    }
+
+    if (path === '/api/auth/callback' && req.method === 'GET') {
+      const code = url.searchParams.get('code');
+      const state = url.searchParams.get('state');
+      if (!code || state !== parseCookies(req).sw_oauth_state) {
+        return json(res, 400, { error: 'bad oauth callback' });
+      }
+      const tokens = await google.exchangeCode(code);
+      const me = await google.userinfo(tokens.access_token);
+      const now = new Date();
+      const trialEnds = new Date(now.getTime() + 7 * 86400000);
+      const { rows } = await db.query(
+        `INSERT INTO customers (google_sub, email, name, plan_id, status, trial_started_at, trial_ends_at, plan_started_at)
+         VALUES ($1,$2,$3,'trial','trial',now(),$4,now())
+         ON CONFLICT (email) DO UPDATE SET google_sub=EXCLUDED.google_sub, name=EXCLUDED.name
+         RETURNING *`,
+        [me.sub, me.email.toLowerCase(), me.name || '', trialEnds],
+      );
+      const customer = rows[0];
+      // Gmail tokens (encrypted at rest). Refresh token only comes on first consent.
+      const updates = [];
+      const params = [];
+      if (tokens.refresh_token) {
+        updates.push(`gmail_refresh_token=$${params.length + 1}`);
+        params.push(encrypt(config.encryptionKey, tokens.refresh_token));
+        updates.push(`gmail_connected=TRUE`);
+        // Testing grant lasts 7 days from now.
+        updates.push(`gmail_expires_at=$${params.length + 1}`);
+        params.push(new Date(now.getTime() + 7 * 86400000));
+      }
+      if (tokens.access_token) {
+        updates.push(`gmail_access_token=$${params.length + 1}`);
+        params.push(encrypt(config.encryptionKey, tokens.access_token));
+        updates.push(`gmail_token_expiry=$${params.length + 1}`);
+        params.push(new Date(now.getTime() + (tokens.expires_in || 3600) * 1000));
+      }
+      if (updates.length) {
+        params.push(customer.id);
+        await db.query(`UPDATE customers SET ${updates.join(', ')} WHERE id=$${params.length}`, params);
+      }
+      setSession(res, { sub: customer.id, email: customer.email, exp: Math.floor(Date.now() / 1000) + 2592000 });
+      res.writeHead(302, { Location: '/' });
+      return res.end();
+    }
+
+    if (path === '/api/auth/logout' && req.method === 'POST') {
+      res.setHeader('Set-Cookie', 'sw_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+      return json(res, 200, { ok: true });
+    }
+
+    // ---- Everything below needs a signed-in customer ----
+    const customer = await requireSession(req);
+    if (!customer) return json(res, 401, { error: 'sign in first' });
+
+    if (path === '/api/me') {
+      const usage = await usageFor(customer.id);
+      const plan = (await db.query(`SELECT * FROM plans WHERE id=$1`, [customer.plan_id])).rows[0];
+      return json(res, 200, { customer: publicCustomer(customer), plan, usage, nudge: limits.upgradeNudge(customer, usage.monthSummaries) });
+    }
+
+    if (path === '/api/dashboard' && req.method === 'GET') {
+      const usage = await usageFor(customer.id);
+      const latest = await db.query(
+        `SELECT id, headline, body, new_orders, questions, tokens_used, sent_via, created_at
+           FROM summaries WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 1`,
+        [customer.id],
+      );
+      const orders = await db.query(
+        `SELECT id, received_at, customer_name, order_text, amount, currency, source, status
+           FROM orders WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 20`,
+        [customer.id],
+      );
+      const lastSummary = await db.query(
+        `SELECT tokens_used FROM summaries WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 1`,
+        [customer.id],
+      );
+      return json(res, 200, {
+        customer: publicCustomer(customer),
+        usage: { ...usage, tokensLeft: Math.max(0, customer.token_limit_monthly - usage.monthTokens) },
+        latestSummary: latest.rows[0] || null,
+        lastSummaryTokens: lastSummary.rows[0]?.tokens_used || 0,
+        orders: orders.rows,
+        nudge: limits.upgradeNudge(customer, usage.monthSummaries),
+        limitMessage: limits.limitMessage(
+          limits.summariesAllowed(customer, { trialUsed: usage.trialUsed, monthUsed: usage.monthSummaries }).reason,
+          customer.plan_id,
+        ),
+      });
+    }
+
+    if (path === '/api/orders' && req.method === 'GET') {
+      const status = url.searchParams.get('status');
+      const q = (url.searchParams.get('q') || '').trim();
+      const where = ['customer_id=$1'];
+      const params = [customer.id];
+      if (status) { params.push(status); where.push(`status=$${params.length}`); }
+      if (q) { params.push(`%${q}%`); where.push(`(customer_name ILIKE $${params.length} OR order_text ILIKE $${params.length})`); }
+      const { rows } = await db.query(
+        `SELECT id, received_at, customer_name, order_text, amount, currency, source, status
+           FROM orders WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 100`,
+        params,
+      );
+      return json(res, 200, { orders: rows });
+    }
+
+    if (path === '/api/summaries' && req.method === 'GET') {
+      const { rows } = await db.query(
+        `SELECT id, headline, body, new_orders, questions, tokens_used, sent_via, created_at
+           FROM summaries WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 30`,
+        [customer.id],
+      );
+      return json(res, 200, { summaries: rows });
+    }
+
+    const summaryFix = path.match(/^\/api\/summaries\/([0-9a-f-]{36})$/);
+    if (summaryFix && req.method === 'POST') {
+      const body = await readBody(req);
+      const { rows } = await db.query(
+        `UPDATE summaries SET headline=$1, body=$2 WHERE id=$3 AND customer_id=$4 RETURNING id`,
+        [String(body.headline || ''), String(body.body || ''), summaryFix[1], customer.id],
+      );
+      if (!rows.length) return json(res, 404, { error: 'summary not found' });
+      return json(res, 200, { ok: true });
+    }
+
+    const messageView = path.match(/^\/api\/messages\/([\w-]+)$/);
+    if (messageView && req.method === 'GET') {
+      const msg = await gmail.getMessage(customer, messageView[1]);
+      return json(res, 200, { from: msg.from, subject: msg.subject, date: msg.date, body: msg.body });
+    }
+
+    if (path === '/api/summary/now' && req.method === 'POST') {
+      const result = await worker.runSummaryForCustomer(customer, { manual: true });
+      if (!result.ok) {
+        return json(res, 200, { ok: false, reason: result.reason, message: limits.limitMessage(result.reason, customer.plan_id) || result.reason });
+      }
+      return json(res, 200, result);
+    }
+
+    if (path === '/api/settings' && req.method === 'GET') {
+      return json(res, 200, {
+        shopName: customer.shop_name, businessType: customer.business_type,
+        autoEnabled: customer.auto_enabled, checkIntervalMinutes: customer.check_interval_minutes,
+        tokenLimitMonthly: customer.token_limit_monthly, hasGeminiKey: Boolean(customer.gemini_key),
+        gmailConnected: customer.gmail_connected, gmailDaysLeft: google.gmailDaysLeft(customer),
+      });
+    }
+
+    if (path === '/api/settings' && req.method === 'POST') {
+      const body = await readBody(req);
+      const minutes = Number(body.checkIntervalMinutes);
+      const planMin = (await db.query(`SELECT check_minutes FROM plans WHERE id=$1`, [customer.plan_id])).rows[0]?.check_minutes || 30;
+      const updates = [];
+      const params = [];
+      const set = (col, val) => { params.push(val); updates.push(`${col}=$${params.length}`); };
+      if (typeof body.shopName === 'string') set('shop_name', body.shopName.slice(0, 120));
+      if (['shop', 'doctor', 'hotel', 'tutor', 'trader'].includes(body.businessType)) set('business_type', body.businessType);
+      if (typeof body.autoEnabled === 'boolean') set('auto_enabled', body.autoEnabled);
+      if ([15, 30, 60].includes(minutes) && minutes >= planMin) set('check_interval_minutes', minutes);
+      if (Number.isInteger(body.tokenLimitMonthly) && body.tokenLimitMonthly >= 1000) set('token_limit_monthly', body.tokenLimitMonthly);
+      if (typeof body.geminiKey === 'string' && body.geminiKey.trim()) set('gemini_key', encrypt(config.encryptionKey, body.geminiKey.trim()));
+      if (!updates.length) return json(res, 400, { error: 'nothing to update' });
+      params.push(customer.id);
+      await db.query(`UPDATE customers SET ${updates.join(', ')}, updated_at=now() WHERE id=$${params.length}`, params);
+      return json(res, 200, { ok: true });
+    }
+
+    const orderStatus = path.match(/^\/api\/orders\/([0-9a-f-]{36})\/status$/);
+    if (orderStatus && req.method === 'POST') {
+      const body = await readBody(req);
+      if (!['New', 'Processing', 'Completed'].includes(body.status)) return json(res, 400, { error: 'bad status' });
+      const { rows } = await db.query(
+        `UPDATE orders SET status=$1 WHERE id=$2 AND customer_id=$3 RETURNING id`,
+        [body.status, orderStatus[1], customer.id],
+      );
+      if (!rows.length) return json(res, 404, { error: 'order not found' });
+      return json(res, 200, { ok: true });
+    }
+
+    // ---- Owner only (/admin) ----
+    if (path.startsWith('/api/admin')) {
+      if (!isOwner(customer)) return json(res, 403, { error: 'owner only' });
+
+      if (path === '/api/admin/customers' && req.method === 'GET') {
+        const { rows } = await db.query(
+          `SELECT c.id, c.email, c.shop_name, c.plan_id, c.status, c.created_at, c.gmail_expires_at,
+                  c.trial_ends_at, COALESCE(t.summaries_count,0) AS month_summaries,
+                  COALESCE(t.tokens_used,0) AS month_tokens
+             FROM customers c
+             LEFT JOIN tokens t ON t.customer_id=c.id AND t.month=$1
+            ORDER BY c.created_at DESC`,
+          [limits.monthKey()],
+        );
+        return json(res, 200, { customers: rows.map((r) => ({ ...r, gmailDaysLeft: google.gmailDaysLeft(r) })) });
+      }
+
+      if (path === '/api/admin/stats' && req.method === 'GET') {
+        const total = await db.query(`SELECT COUNT(*)::int AS n FROM customers`);
+        const paying = await db.query(`SELECT plan_id, COUNT(*)::int AS n FROM customers WHERE status='active' GROUP BY plan_id`);
+        const monthSum = await db.query(`SELECT COALESCE(SUM(summaries_count),0)::int AS n FROM tokens WHERE month=$1`, [limits.monthKey()]);
+        const attention = await db.query(
+          `SELECT email, shop_name, plan_id, trial_ends_at, gmail_expires_at FROM customers
+            WHERE status IN ('trial','active') AND (trial_ends_at <= now() + interval '2 days' OR gmail_expires_at <= now() + interval '2 days')`,
+        );
+        return json(res, 200, {
+          totalCustomers: total.rows[0].n,
+          payingByPlan: paying.rows,
+          monthSummaries: monthSum.rows[0].n,
+          // No payments in Phase 1: revenue is $0 until payment lands.
+          revenueCents: 0,
+          needsAttention: attention.rows,
+        });
+      }
+
+      const block = path.match(/^\/api\/admin\/customers\/([0-9a-f-]{36})\/(block|unblock)$/);
+      if (block && req.method === 'POST') {
+        const body = await readBody(req).catch(() => ({}));
+        const id = block[1];
+        if (block[2] === 'block') {
+          await db.query(`UPDATE customers SET status='blocked' WHERE id=$1`, [id]);
+          await db.query(
+            `INSERT INTO blocked (customer_id, reason, blocked_by) VALUES ($1,$2,$3)
+             ON CONFLICT (customer_id) DO UPDATE SET reason=EXCLUDED.reason, blocked_at=now(), blocked_by=EXCLUDED.blocked_by`,
+            [id, String(body.reason || 'blocked by owner'), customer.email],
+          );
+        } else {
+          await db.query(`UPDATE customers SET status='active' WHERE id=$1`, [id]);
+          await db.query(`DELETE FROM blocked WHERE customer_id=$1`, [id]);
+        }
+        return json(res, 200, { ok: true });
+      }
+    }
+
+    return json(res, 404, { error: 'not found' });
+  } catch (e) {
+    console.error('[api]', e.message);
+    if (e.code === 'gmail_unauthorized' || e.code === 'invalid_grant') {
+      return json(res, 401, { error: 'gmail disconnected — re-allow Gmail' });
+    }
+    return json(res, 500, { error: 'server error' });
+  }
+}
+
+module.exports = { handle };
