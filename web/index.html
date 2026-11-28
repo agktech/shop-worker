@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop Worker — Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background: #f1f5f9; color: #12233a; }
+  .app { display: flex; min-height: 100vh; }
+  .sidebar { width: 232px; background: #0f2a43; color: #fff; padding: 22px 16px; display: flex; flex-direction: column; flex-shrink: 0; }
+  .logo { font-size: 20px; font-weight: 800; letter-spacing: -0.3px; }
+  .logo span { color: #2dd4bf; }
+  .logo-sub { font-size: 12px; color: #94a3b8; margin-top: 3px; }
+  .nav { margin-top: 30px; display: flex; flex-direction: column; gap: 4px; }
+  .nav a { display: block; padding: 10px 12px; border-radius: 9px; color: #cbd5e1; text-decoration: none; font-size: 14px; font-weight: 500; }
+  .nav a.active { background: rgba(45, 212, 191, 0.16); color: #fff; }
+  .nav a:hover { background: rgba(255,255,255,0.07); color: #fff; }
+  .side-card { margin-top: auto; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); border-radius: 12px; padding: 14px; }
+  .side-card b { font-size: 13px; display: block; }
+  .side-card p { font-size: 12px; color: #94a3b8; margin-top: 4px; line-height: 1.5; }
+  main { flex: 1; padding: 26px 28px 40px; max-width: 1080px; }
+  header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+  header h1 { font-size: 24px; font-weight: 800; letter-spacing: -0.4px; }
+  header p { font-size: 13px; color: #64748b; margin-top: 3px; }
+  .plan-badge { font-size: 12px; font-weight: 700; background: #0f2a43; color: #fff; border-radius: 999px; padding: 6px 12px; }
+  .alert { margin-top: 20px; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 12px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .alert.red { background: #fef2f2; border-color: #fca5a5; }
+  .alert b { font-size: 14px; }
+  .alert p { font-size: 13px; color: #92400e; margin-top: 2px; }
+  .alert.red p { color: #991b1b; }
+  .btn { font-family: inherit; font-size: 13px; font-weight: 600; border-radius: 9px; padding: 9px 14px; cursor: pointer; border: 1px solid transparent; }
+  .btn-amber { background: #b45309; color: #fff; }
+  .btn-teal { background: #0d9488; color: #fff; }
+  .btn-ghost { background: #fff; color: #12233a; border-color: #e2e8f0; }
+  .btn:disabled { opacity: 0.5; cursor: default; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 18px; }
+  .stat { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px; }
+  .stat small { font-size: 12px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px; }
+  .stat strong { display: block; font-size: 26px; font-weight: 800; margin-top: 6px; letter-spacing: -0.5px; }
+  .stat span { font-size: 12px; color: #64748b; display: block; margin-top: 2px; }
+  .grid { display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; margin-top: 14px; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 20px; }
+  .card h2 { font-size: 16px; font-weight: 700; }
+  .card h3 { font-size: 13px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px; }
+  .summary-big { font-size: 19px; font-weight: 700; margin-top: 10px; line-height: 1.45; }
+  .summary-sub { font-size: 13px; color: #64748b; margin-top: 4px; }
+  .order-line { display: flex; justify-content: space-between; gap: 10px; padding: 11px 0; border-bottom: 1px solid #f1f5f9; font-size: 14px; }
+  .order-line:last-of-type { border-bottom: none; }
+  .order-line .amt { font-weight: 700; white-space: nowrap; }
+  .order-line .who { color: #64748b; font-size: 13px; }
+  .actions { display: flex; gap: 10px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
+  .switch-wrap { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 600; }
+  .switch { width: 46px; height: 26px; border-radius: 999px; background: #0d9488; position: relative; cursor: pointer; border: none; flex-shrink: 0; transition: background 0.2s; }
+  .switch.off { background: #cbd5e1; }
+  .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
+  .switch.off::after { left: 23px; }
+  .note { font-size: 12px; color: #0d9488; font-weight: 600; margin-top: 10px; min-height: 15px; }
+  .token-row { display: flex; justify-content: space-between; font-size: 14px; padding: 9px 0; border-bottom: 1px solid #f1f5f9; }
+  .token-row:last-of-type { border-bottom: none; }
+  .token-row b { font-weight: 700; }
+  .bar { height: 8px; background: #e2e8f0; border-radius: 999px; margin-top: 14px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: #0d9488; border-radius: 999px; }
+  .bar-label { font-size: 12px; color: #64748b; margin-top: 7px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  th { text-align: left; font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px; padding: 10px 8px; border-bottom: 1px solid #e2e8f0; }
+  td { font-size: 14px; padding: 13px 8px; border-bottom: 1px solid #f1f5f9; }
+  tr:last-child td { border-bottom: none; }
+  .pill { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 4px 10px; white-space: nowrap; }
+  .pill-new { background: #ccfbf1; color: #0f766e; }
+  .pill-proc { background: #fef3c7; color: #92400e; }
+  .pill-done { background: #e2e8f0; color: #475569; }
+  .orders-card { margin-top: 14px; }
+  .table-wrap { overflow-x: auto; }
+  .field { margin-top: 12px; }
+  .field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; }
+  .field input, .field select, .field textarea { width: 100%; font-family: inherit; font-size: 14px; padding: 9px 11px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff; color: #12233a; }
+  .field small { color: #64748b; font-size: 12px; }
+  .signin { max-width: 460px; margin: 12vh auto; text-align: center; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 36px 28px; }
+  .signin h1 { font-size: 22px; font-weight: 800; }
+  .signin p { color: #64748b; font-size: 14px; line-height: 1.6; margin-top: 10px; }
+  footer { margin-top: 22px; font-size: 12px; color: #94a3b8; display: flex; gap: 18px; flex-wrap: wrap; }
+  footer a { color: #64748b; text-decoration: none; font-weight: 600; }
+  .nudge { margin-top: 14px; background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 12px; padding: 14px 16px; font-size: 14px; }
+  .nudge b { color: #0f766e; }
+  #server-down { display: none; margin-top: 20px; background: #fef2f2; border: 1px solid #fca5a5; border-radius: 12px; padding: 14px 16px; font-size: 14px; color: #991b1b; }
+  .email-view { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 13px; margin-top: 12px; font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+  @media (max-width: 860px) {
+    .sidebar { display: none; }
+    main { padding: 20px 16px 32px; }
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="logo">Shop <span>Worker</span></div>
+    <div class="logo-sub">Your shop orders, organised automatically.</div>
+    <nav class="nav">
+      <a href="/" class="active">Dashboard</a>
+      <a href="/pricing.html">Plans</a>
+      <a href="#settings" id="nav-settings">Settings</a>
+      <a href="/admin.html" id="nav-admin" style="display:none;">Owner dashboard</a>
+    </nav>
+    <div class="side-card" id="plan-card"><b>…</b><p>…</p></div>
+  </aside>
+  <main>
+    <!-- Sign-in view -->
+    <div class="signin" id="view-signin" style="display:none;">
+      <h1>Shop Worker</h1>
+      <p>Your shop orders, organised automatically.<br>Sign in with Google to see your dashboard.</p>
+      <p style="margin-top:18px;"><button class="btn btn-teal" id="signin-btn" type="button">Sign in with Google</button></p>
+      <p style="margin-top:14px;">7-day free trial. No card needed.</p>
+    </div>
+
+    <!-- App view -->
+    <div id="view-app" style="display:none;">
+      <div id="server-down">The server is not connected yet. Your dashboard will appear here once the server is up.</div>
+      <header>
+        <div>
+          <h1 id="shop-title">Your shop</h1>
+          <p id="shop-sub">…</p>
+        </div>
+        <span class="plan-badge" id="plan-badge">…</span>
+      </header>
+
+      <div class="alert" id="gmail-alert" style="display:none;">
+        <div>
+          <b id="gmail-alert-title">Gmail connected</b>
+          <p id="gmail-alert-text">…</p>
+        </div>
+        <button class="btn btn-amber" type="button" id="reallow-btn">Re-allow Gmail</button>
+      </div>
+
+      <div class="alert red" id="blocked-alert" style="display:none;">
+        <div><b>Your account is blocked.</b><p id="blocked-text">Contact us to restart it.</p></div>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><small>New orders today</small><strong id="stat-orders">0</strong><span id="stat-orders-sub">…</span></div>
+        <div class="stat"><small>Questions, no reply</small><strong id="stat-questions">0</strong><span>Unanswered questions today</span></div>
+        <div class="stat"><small>Summaries this month</small><strong id="stat-summaries">0</strong><span id="stat-summaries-sub">…</span></div>
+        <div class="stat"><small>Tokens this month</small><strong id="stat-tokens">0</strong><span id="stat-tokens-sub">…</span></div>
+      </div>
+
+      <div class="nudge" id="nudge" style="display:none;"></div>
+
+      <div class="grid">
+        <section class="card">
+          <h2>Today&rsquo;s summary</h2>
+          <p class="summary-big" id="summary-headline">No summary yet.</p>
+          <p class="summary-sub" id="summary-sub">Click “Get the summary now” to make your first one.</p>
+          <div id="summary-body" style="font-size:14px;line-height:1.7;margin-top:10px;white-space:pre-wrap;"></div>
+          <div class="actions">
+            <span class="switch-wrap"><button class="switch" id="autoSwitch" type="button" aria-label="Automatic summaries"></button><span id="autoLabel">Automatic: ON</span></span>
+            <button class="btn btn-teal" id="freshBtn" type="button">Get the summary now</button>
+            <button class="btn btn-ghost" id="fixBtn" type="button" style="display:none;">Fix this summary</button>
+          </div>
+          <div class="note" id="freshNote"></div>
+          <div id="fix-box" style="display:none;">
+            <div class="field"><label>Headline</label><input id="fix-headline" type="text"></div>
+            <div class="field"><label>Summary text</label><textarea id="fix-body" rows="4"></textarea></div>
+            <p style="margin-top:10px;"><button class="btn btn-teal" id="fix-save" type="button">Save fix</button></p>
+          </div>
+        </section>
+
+        <section class="card">
+          <h3>Gemini status</h3>
+          <div style="margin-top:8px;">
+            <div class="token-row"><span>This summary</span><b id="tok-last">0 tokens</b></div>
+            <div class="token-row"><span>Today</span><b id="tok-today">0 tokens</b></div>
+            <div class="token-row"><span>This month</span><b id="tok-month">0 tokens</b></div>
+            <div class="token-row"><span>Total tokens available</span><b id="tok-left">…</b></div>
+          </div>
+          <div class="bar"><i id="bar-summaries"></i></div>
+          <div class="bar-label" id="bar-summaries-label">…</div>
+          <div class="bar" style="margin-top:10px;"><i id="bar-tokens"></i></div>
+          <div class="bar-label" id="bar-tokens-label">…</div>
+          <p style="font-size:12px;color:#64748b;margin-top:12px;line-height:1.6;">Your key: free Gemini key, pasted once in Settings. Every summary shows its own token count, so you always see what your key is used for.</p>
+        </section>
+      </div>
+
+      <section class="card orders-card">
+        <h2>Order book</h2>
+        <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;">
+          <input id="order-search" type="text" placeholder="Search orders…" style="font-family:inherit;font-size:14px;padding:8px 11px;border:1px solid #e2e8f0;border-radius:9px;flex:1;min-width:180px;">
+          <select id="order-status" style="font-family:inherit;font-size:14px;padding:8px 11px;border:1px solid #e2e8f0;border-radius:9px;">
+            <option value="">All statuses</option><option>New</option><option>Processing</option><option>Completed</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Customer</th><th>Order</th><th>Amount</th><th>Source</th><th>Status</th></tr></thead>
+            <tbody id="orders-body"><tr><td colspan="6">No orders yet.</td></tr></tbody>
+          </table>
+        </div>
+        <div class="email-view" id="email-view" style="display:none;"></div>
+      </section>
+
+      <section class="card orders-card" id="settings">
+        <h2>Settings</h2>
+        <div class="field"><label>Shop name</label><input id="set-shop" type="text" maxlength="120"></div>
+        <div class="field"><label>Business type</label>
+          <select id="set-type"><option value="shop">Shop</option><option value="doctor">Doctor / clinic</option><option value="hotel">Hotel</option><option value="tutor">Tutor</option><option value="trader">Trader</option></select>
+        </div>
+        <div class="field"><label>Check Gmail every</label>
+          <select id="set-timer"><option value="15">15 minutes (Plus only)</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select>
+          <small>Regular: 30 or 60 minutes. Plus: 15, 30 or 60 minutes.</small>
+        </div>
+        <div class="field"><label>Monthly token limit</label><input id="set-tokens" type="number" min="1000" step="1000"><small>Your Gemini key limit for the month. Default 1,000,000.</small></div>
+        <div class="field"><label>Your free Gemini key</label><input id="set-key" type="password" placeholder="Paste your key from Google AI Studio (free, 2 minutes)"><small>Your key is stored encrypted on our server. It can only ask questions — it cannot read email or spend money.</small></div>
+        <p style="margin-top:14px;"><button class="btn btn-teal" id="save-settings" type="button">Save settings</button> <span class="note" id="settings-note"></span></p>
+      </section>
+
+      <footer>
+        <span>Shop Worker</span><a href="/pricing.html">Plans</a><a href="#" id="logout-link">Sign out</a>
+      </footer>
+    </div>
+  </main>
+</div>
+<script src="/config.js"></script>
+<script src="/app.js"></script>
+<script>
+(function () {
+  var S = window.sw;
+  var currentSummaryId = null;
+
+  function show(view) {
+    S.el('view-signin').style.display = view === 'signin' ? 'block' : 'none';
+    S.el('view-app').style.display = view === 'app' ? 'block' : 'none';
+  }
+
+  function planCap(plan) { return plan === 'plus' ? 200 : plan === 'regular' ? 100 : 20; }
+
+  async function load() {
+    var data;
+    try {
+      data = await S.api('/api/dashboard');
+    } catch (e) {
+      if (e.code === 401) { show('signin'); return; }
+      S.showServerDown(); show('signin'); return;
+    }
+    show('app');
+    var c = data.customer, u = data.usage;
+    S.el('shop-title').textContent = c.shopName || c.email;
+    S.el('shop-sub').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · Timer: every ' + c.checkIntervalMinutes + ' minutes';
+    S.el('plan-badge').textContent = c.plan.charAt(0).toUpperCase() + c.plan.slice(1);
+    S.el('plan-card').innerHTML = '<b>' + S.esc(c.plan.charAt(0).toUpperCase() + c.plan.slice(1)) + ' plan</b><p>' + (c.plan === 'regular' ? '$18 a month · 100 summaries a month' : c.plan === 'plus' ? '$36 a month · 200 summaries a month' : 'Trial · 20 summaries in 7 days') + '</p>';
+    if (c.isOwner) S.el('nav-admin').style.display = 'block';
+
+    var ga = S.el('gmail-alert');
+    if (c.gmailConnected) {
+      var days = c.gmailDaysLeft;
+      if (days !== null && days <= 2) {
+        ga.style.display = 'flex';
+        S.el('gmail-alert-title').textContent = 'Gmail expires in ' + days + ' day' + (days === 1 ? '' : 's') + ' — tap to re-allow, or summaries will stop.';
+        S.el('gmail-alert-text').textContent = 'While we are in Testing, the Gmail permission lasts 7 days.';
+      } else if (days !== null) {
+        ga.style.display = 'flex';
+        S.el('gmail-alert-title').textContent = 'Gmail connected — ' + days + ' days left';
+        S.el('gmail-alert-text').textContent = 'Tap to re-allow, or summaries will stop.';
+      } else { ga.style.display = 'none'; }
+    } else {
+      ga.style.display = 'flex';
+      S.el('gmail-alert-title').textContent = 'Gmail disconnected — tap to reconnect.';
+      S.el('gmail-alert-text').textContent = 'Summaries stop until Gmail is connected again.';
+    }
+    S.el('blocked-alert').style.display = c.status === 'blocked' ? 'block' : 'none';
+
+    S.el('stat-orders').textContent = u.ordersToday;
+    S.el('stat-questions').textContent = u.unansweredToday;
+    var cap = planCap(c.plan);
+    S.el('stat-summaries').textContent = u.monthSummaries + ' of ' + cap;
+    S.el('stat-summaries-sub').textContent = c.plan.charAt(0).toUpperCase() + c.plan.slice(1) + ' plan limit';
+    S.el('stat-tokens').textContent = u.monthTokens.toLocaleString();
+    S.el('stat-tokens-sub').textContent = data.usage.tokensLeft.toLocaleString() + ' left of ' + c.tokenLimitMonthly.toLocaleString();
+
+    if (data.latestSummary) {
+      currentSummaryId = data.latestSummary.id;
+      S.el('summary-headline').textContent = data.latestSummary.headline;
+      S.el('summary-sub').textContent = new Date(data.latestSummary.created_at).toLocaleString();
+      S.el('summary-body').textContent = data.latestSummary.body || '';
+      S.el('fixBtn').style.display = 'inline-block';
+      S.el('tok-last').textContent = (data.latestSummary.tokens_used || 0).toLocaleString() + ' tokens';
+    }
+    S.el('tok-today').textContent = u.todayTokens.toLocaleString() + ' tokens';
+    S.el('tok-month').textContent = u.monthTokens.toLocaleString() + ' tokens';
+    S.el('tok-left').textContent = data.usage.tokensLeft.toLocaleString() + ' left';
+    S.el('bar-summaries').style.width = Math.min(100, (u.monthSummaries / cap) * 100) + '%';
+    S.el('bar-summaries-label').textContent = u.monthSummaries + ' of ' + cap + ' summaries used this month';
+    S.el('bar-tokens').style.width = Math.min(100, (u.monthTokens / c.tokenLimitMonthly) * 100) + '%';
+    S.el('bar-tokens-label').textContent = u.monthTokens.toLocaleString() + ' of ' + c.tokenLimitMonthly.toLocaleString() + ' tokens used this month';
+
+    var nudge = S.el('nudge');
+    if (data.nudge) { nudge.style.display = 'block'; nudge.innerHTML = '<b>' + S.esc(data.nudge) + '</b> — move to Plus for more summaries and WhatsApp.'; }
+    else nudge.style.display = 'none';
+
+    renderOrders(data.orders || []);
+    setAuto(c.autoEnabled);
+
+    // Settings form
+    S.el('set-shop').value = c.shopName || '';
+    S.el('set-type').value = c.businessType || 'shop';
+    S.el('set-timer').value = String(c.checkIntervalMinutes || 30);
+    S.el('set-tokens').value = c.tokenLimitMonthly || 1000000;
+  }
+
+  function pill(status) {
+    return status === 'New' ? 'pill-new' : status === 'Processing' ? 'pill-proc' : 'pill-done';
+  }
+
+  function renderOrders(orders) {
+    var body = S.el('orders-body');
+    if (!orders.length) { body.innerHTML = '<tr><td colspan="6">No orders yet.</td></tr>'; return; }
+    body.innerHTML = orders.map(function (o) {
+      return '<tr data-id="' + o.id + '"><td>' + S.esc(new Date(o.received_at || o.created_at).toLocaleDateString('en-GB')) + '</td><td>' + S.esc(o.customer_name) + '</td><td>' + S.esc(o.order_text) + '</td><td><b>' + S.esc(S.money(o.amount, o.currency)) + '</b></td><td>' + S.esc(o.source) + '</td><td><span class="pill ' + pill(o.status) + '">' + S.esc(o.status) + '</span> <select data-order="' + o.id + '" style="font-family:inherit;font-size:12px;padding:4px;border:1px solid #e2e8f0;border-radius:7px;"><option value="">Change…</option><option>New</option><option>Processing</option><option>Completed</option></select></td></tr>';
+    }).join('');
+    body.querySelectorAll('select[data-order]').forEach(function (sel) {
+      sel.addEventListener('change', async function () {
+        if (!sel.value) return;
+        try { await S.api('/api/orders/' + sel.dataset.order + '/status', { method: 'POST', body: { status: sel.value } }); load(); }
+        catch (e) { alert('Could not change the status: ' + e.message); }
+      });
+    });
+  }
+
+  function setAuto(on) {
+    S.el('autoSwitch').classList.toggle('off', !on);
+    S.el('autoLabel').textContent = on ? 'Automatic: ON' : 'Automatic: OFF';
+  }
+
+  S.el('signin-btn').addEventListener('click', function () { window.location.href = S.API + '/api/auth/google'; });
+  S.el('reallow-btn').addEventListener('click', function () { window.location.href = S.API + '/api/auth/google'; });
+  S.el('logout-link').addEventListener('click', async function (e) {
+    e.preventDefault();
+    try { await S.api('/api/auth/logout', { method: 'POST' }); } catch (e) {}
+    show('signin');
+  });
+  S.el('autoSwitch').addEventListener('click', async function () {
+    var on = S.el('autoSwitch').classList.contains('off');
+    try { await S.api('/api/settings', { method: 'POST', body: { autoEnabled: on } }); setAuto(on); }
+    catch (e) { alert('Could not change Automatic: ' + e.message); }
+  });
+  S.el('freshBtn').addEventListener('click', async function () {
+    var btn = S.el('freshBtn'); btn.disabled = true;
+    S.el('freshNote').textContent = 'Making a fresh summary…';
+    try {
+      var r = await S.api('/api/summary/now', { method: 'POST' });
+      S.el('freshNote').textContent = r.ok ? (r.headline || 'Fresh summary ready just now.') : (r.message || 'No summary made.');
+      if (r.ok) load();
+    } catch (e) { S.el('freshNote').textContent = 'Could not make a summary: ' + e.message; }
+    btn.disabled = false;
+  });
+  S.el('fixBtn').addEventListener('click', function () {
+    S.el('fix-box').style.display = 'block';
+    S.el('fix-headline').value = S.el('summary-headline').textContent;
+    S.el('fix-body').value = S.el('summary-body').textContent;
+  });
+  S.el('fix-save').addEventListener('click', async function () {
+    if (!currentSummaryId) return;
+    try {
+      await S.api('/api/summaries/' + currentSummaryId, { method: 'POST', body: { headline: S.el('fix-headline').value, body: S.el('fix-body').value } });
+      S.el('fix-box').style.display = 'none'; load();
+    } catch (e) { alert('Could not save the fix: ' + e.message); }
+  });
+  async function reloadOrders() {
+    var q = S.el('order-search').value, st = S.el('order-status').value;
+    var params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (st) params.set('status', st);
+    try {
+      var d = await S.api('/api/orders?' + params.toString());
+      renderOrders(d.orders || []);
+    } catch (e) {}
+  }
+  S.el('order-search').addEventListener('input', reloadOrders);
+  S.el('order-status').addEventListener('change', reloadOrders);
+  S.el('save-settings').addEventListener('click', async function () {
+    var body = {
+      shopName: S.el('set-shop').value,
+      businessType: S.el('set-type').value,
+      checkIntervalMinutes: Number(S.el('set-timer').value),
+      tokenLimitMonthly: Number(S.el('set-tokens').value),
+    };
+    var key = S.el('set-key').value.trim();
+    if (key) body.geminiKey = key;
+    try {
+      await S.api('/api/settings', { method: 'POST', body: body });
+      S.el('settings-note').textContent = 'Saved.';
+      S.el('set-key').value = '';
+      load();
+    } catch (e) { S.el('settings-note').textContent = 'Could not save: ' + e.message; }
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>
