@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop Worker — Owner Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background: #f1f5f9; color: #12233a; }
+  .app { display: flex; min-height: 100vh; }
+  .sidebar { width: 232px; background: #0f2a43; color: #fff; padding: 22px 16px; display: flex; flex-direction: column; flex-shrink: 0; }
+  .logo { font-size: 20px; font-weight: 800; letter-spacing: -0.3px; }
+  .logo span { color: #2dd4bf; }
+  .logo-sub { font-size: 12px; color: #94a3b8; margin-top: 3px; }
+  .nav { margin-top: 30px; display: flex; flex-direction: column; gap: 4px; }
+  .nav a { display: block; padding: 10px 12px; border-radius: 9px; color: #cbd5e1; text-decoration: none; font-size: 14px; font-weight: 500; }
+  .nav a.active { background: rgba(45, 212, 191, 0.16); color: #fff; }
+  .nav a:hover { background: rgba(255,255,255,0.07); color: #fff; }
+  .side-card { margin-top: auto; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); border-radius: 12px; padding: 14px; }
+  .side-card b { font-size: 13px; display: block; }
+  .side-card p { font-size: 12px; color: #94a3b8; margin-top: 4px; line-height: 1.5; }
+  main { flex: 1; padding: 26px 28px 40px; max-width: 1080px; }
+  header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+  header h1 { font-size: 24px; font-weight: 800; letter-spacing: -0.4px; }
+  header p { font-size: 13px; color: #64748b; margin-top: 3px; }
+  .owner-badge { font-size: 12px; font-weight: 700; background: #b45309; color: #fff; border-radius: 999px; padding: 6px 12px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 18px; }
+  .stat { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px; }
+  .stat small { font-size: 12px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px; }
+  .stat strong { display: block; font-size: 26px; font-weight: 800; margin-top: 6px; letter-spacing: -0.5px; }
+  .stat span { font-size: 12px; color: #64748b; display: block; margin-top: 2px; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 20px; margin-top: 14px; }
+  .card h2 { font-size: 16px; font-weight: 700; }
+  .card p.sub { font-size: 13px; color: #64748b; margin-top: 4px; }
+  .table-wrap { overflow-x: auto; margin-top: 6px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px; padding: 10px 8px; border-bottom: 1px solid #e2e8f0; white-space: nowrap; }
+  td { font-size: 13px; padding: 12px 8px; border-bottom: 1px solid #f1f5f9; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  tr.blocked-row td { color: #94a3b8; }
+  .pill { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 4px 10px; white-space: nowrap; }
+  .pill-active { background: #ccfbf1; color: #0f766e; }
+  .pill-trial { background: #dbeafe; color: #1d4ed8; }
+  .pill-limit { background: #fef3c7; color: #92400e; }
+  .pill-blocked { background: #fee2e2; color: #991b1b; }
+  .btn { font-family: inherit; font-size: 12px; font-weight: 700; border-radius: 8px; padding: 7px 12px; cursor: pointer; border: 1px solid transparent; }
+  .btn-block { background: #fff; color: #991b1b; border-color: #fecaca; }
+  .btn-unblock { background: #0d9488; color: #fff; }
+  .btn-teal { background: #0d9488; color: #fff; font-size: 13px; padding: 9px 14px; border-radius: 9px; }
+  .rev-row { display: flex; justify-content: space-between; font-size: 14px; padding: 9px 0; border-bottom: 1px solid #f1f5f9; }
+  .rev-row:last-of-type { border-bottom: none; }
+  .rev-row b { font-weight: 700; }
+  .grid { display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; }
+  footer { margin-top: 22px; font-size: 12px; color: #94a3b8; }
+  .signin { max-width: 460px; margin: 12vh auto; text-align: center; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 36px 28px; }
+  .signin h1 { font-size: 22px; font-weight: 800; }
+  .signin p { color: #64748b; font-size: 14px; line-height: 1.6; margin-top: 10px; }
+  @media (max-width: 860px) {
+    .sidebar { display: none; }
+    main { padding: 20px 16px 32px; }
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="logo">Shop <span>Worker</span></div>
+    <div class="logo-sub">Owner dashboard &mdash; only you can open this.</div>
+    <nav class="nav">
+      <a href="/admin.html" class="active">Customers</a>
+      <a href="/">Customer dashboard</a>
+      <a href="/pricing.html">Plans</a>
+    </nav>
+    <div class="side-card">
+      <b id="owner-name">Owner</b>
+      <p>Block stops a customer at once.<br>No code is ever shared.</p>
+    </div>
+  </aside>
+  <main>
+    <div class="signin" id="view-denied" style="display:none;">
+      <h1>Owner only</h1>
+      <p id="denied-text">Sign in with the owner Google account to open this page.</p>
+      <p style="margin-top:18px;"><button class="btn btn-teal" id="signin-btn" type="button">Sign in with Google</button></p>
+    </div>
+
+    <div id="view-app" style="display:none;">
+      <header>
+        <div>
+          <h1>Owner Dashboard</h1>
+          <p id="date-line">All customers in one place</p>
+        </div>
+        <span class="owner-badge">Owner only</span>
+      </header>
+
+      <div class="stats">
+        <div class="stat"><small>Total customers</small><strong id="stat-total">0</strong><span id="stat-total-sub">…</span></div>
+        <div class="stat"><small>Paying customers</small><strong id="stat-paying">0</strong><span id="stat-paying-sub">…</span></div>
+        <div class="stat"><small>Summaries this month</small><strong id="stat-summaries">0</strong><span>Across all customers</span></div>
+        <div class="stat"><small>Revenue this month</small><strong id="stat-revenue">$0</strong><span id="stat-revenue-sub">No payments yet (Phase 1)</span></div>
+      </div>
+
+      <section class="card">
+        <h2>Customers</h2>
+        <p class="sub">Block stops their summaries at once. Unblock starts them again.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Shop</th><th>Gmail</th><th>Plan</th><th>Summaries</th><th>Tokens</th><th>Gmail left</th><th>Status</th><th></th></tr></thead>
+            <tbody id="customers-body"><tr><td colspan="8">No customers yet.</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="grid">
+        <section class="card">
+          <h2>Revenue</h2>
+          <p class="sub">This month</p>
+          <div style="margin-top:8px;" id="revenue-body">
+            <div class="rev-row"><span>No payments yet</span><b>$0</b></div>
+          </div>
+        </section>
+        <section class="card">
+          <h2>Needs attention</h2>
+          <p class="sub" id="attention-body" style="line-height:1.7;">Nothing needs attention.</p>
+        </section>
+      </div>
+
+      <footer>Shop Worker &middot; Owner dashboard &middot; Only the owner can open this page.</footer>
+    </div>
+  </main>
+</div>
+<script src="/config.js"></script>
+<script src="/app.js"></script>
+<script>
+(function () {
+  var S = window.sw;
+  var CAPS = { trial: 20, regular: 100, plus: 200 };
+
+  function pillFor(c) {
+    if (c.status === 'blocked') return ['pill-blocked', 'Blocked'];
+    if (c.status === 'trial') return ['pill-trial', 'Trial'];
+    var cap = CAPS[c.plan_id] || 100;
+    if (c.month_summaries >= cap) return ['pill-limit', 'Limit reached'];
+    return ['pill-active', 'Active'];
+  }
+
+  async function load() {
+    var me;
+    try { me = await S.api('/api/me'); }
+    catch (e) { S.el('view-denied').style.display = 'block'; return; }
+    if (!me.customer.isOwner) {
+      S.el('denied-text').textContent = 'This page is for the owner only. You are signed in as ' + me.customer.email + '.';
+      S.el('view-denied').style.display = 'block';
+      return;
+    }
+    S.el('view-app').style.display = 'block';
+    S.el('owner-name').textContent = me.customer.name || me.customer.email;
+    S.el('date-line').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · All customers in one place';
+
+    var data = await S.api('/api/admin/customers');
+    var stats = await S.api('/api/admin/stats');
+    var list = data.customers || [];
+
+    var paying = 0, byPlan = {};
+    list.forEach(function (c) { if (c.status === 'active') { paying++; byPlan[c.plan_id] = (byPlan[c.plan_id] || 0) + 1; } });
+    S.el('stat-total').textContent = stats.totalCustomers;
+    S.el('stat-total-sub').textContent = list.filter(function (c) { return c.status === 'trial'; }).length + ' trial, ' + list.filter(function (c) { return c.status === 'blocked'; }).length + ' blocked';
+    S.el('stat-paying').textContent = paying;
+    S.el('stat-paying-sub').textContent = Object.keys(byPlan).map(function (k) { return byPlan[k] + ' ' + k; }).join(', ') || 'No paying customers yet';
+    S.el('stat-summaries').textContent = stats.monthSummaries;
+    S.el('stat-revenue').textContent = '$' + (stats.revenueCents / 100);
+
+    var body = S.el('customers-body');
+    if (!list.length) { body.innerHTML = '<tr><td colspan="8">No customers yet.</td></tr>'; }
+    else {
+      body.innerHTML = list.map(function (c) {
+        var pill = pillFor(c);
+        var cap = CAPS[c.plan_id] || 100;
+        var days = c.gmailDaysLeft;
+        var blocked = c.status === 'blocked';
+        return '<tr' + (blocked ? ' class="blocked-row"' : '') + '><td><b>' + S.esc(c.shop_name || c.email) + '</b></td><td>' + S.esc(c.email) + '</td><td>' + S.esc(c.plan_id) + '</td><td>' + c.month_summaries + ' / ' + cap + '</td><td>' + Number(c.month_tokens || 0).toLocaleString() + '</td><td>' + (days === null || days === undefined ? '—' : days + ' days') + '</td><td><span class="pill ' + pill[0] + '">' + pill[1] + '</span></td><td>' + (blocked
+          ? '<button class="btn btn-unblock" type="button" data-unblock="' + c.id + '">Unblock</button>'
+          : '<button class="btn btn-block" type="button" data-block="' + c.id + '">Block</button>') + '</td></tr>';
+      }).join('');
+      body.querySelectorAll('[data-block]').forEach(function (b) {
+        b.addEventListener('click', async function () {
+          var reason = prompt('Why block this customer?', 'blocked by owner') || 'blocked by owner';
+          await S.api('/api/admin/customers/' + b.dataset.block + '/block', { method: 'POST', body: { reason: reason } });
+          load();
+        });
+      });
+      body.querySelectorAll('[data-unblock]').forEach(function (b) {
+        b.addEventListener('click', async function () {
+          await S.api('/api/admin/customers/' + b.dataset.unblock + '/unblock', { method: 'POST', body: {} });
+          load();
+        });
+      });
+    }
+
+    var att = stats.needsAttention || [];
+    S.el('attention-body').innerHTML = att.length
+      ? att.map(function (a) { return S.esc(a.shop_name || a.email) + ' — ' + (a.gmail_expires_at && new Date(a.gmail_expires_at) < new Date(Date.now() + 2 * 86400000) ? 'Gmail expires soon.' : 'Trial ends soon.'); }).join('<br>')
+      : 'Nothing needs attention.';
+
+    var rev = S.el('revenue-body');
+    var byPlanStats = {};
+    (stats.payingByPlan || []).forEach(function (p) { byPlanStats[p.plan_id] = p.n; });
+    var price = { regular: 18, plus: 36 };
+    var rows = Object.keys(byPlanStats).map(function (k) {
+      return '<div class="rev-row"><span>' + S.esc(k) + ' &times; ' + byPlanStats[k] + '</span><b>$' + (byPlanStats[k] * (price[k] || 0)) + '</b></div>';
+    }).join('');
+    rev.innerHTML = rows ? rows + '<div class="rev-row"><span>Total</span><b>$' + (stats.revenueCents / 100) + '</b></div>' : '<div class="rev-row"><span>No payments yet</span><b>$0</b></div>';
+  }
+
+  S.el('signin-btn').addEventListener('click', function () { window.location.href = S.API + '/api/auth/google'; });
+  load();
+})();
+</script>
+</body>
+</html>
