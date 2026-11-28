@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop Worker — Plans</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background: #f1f5f9; color: #12233a; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 40px 20px 60px; }
+  h1 { font-size: 30px; font-weight: 800; letter-spacing: -0.5px; text-align: center; }
+  .sub { text-align: center; color: #64748b; font-size: 15px; margin-top: 8px; line-height: 1.6; }
+  .plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 30px; }
+  .plan { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 24px; }
+  .plan.hot { border-color: #0d9488; border-width: 2px; }
+  .plan h2 { font-size: 18px; font-weight: 800; }
+  .price { font-size: 34px; font-weight: 800; margin-top: 10px; letter-spacing: -0.5px; }
+  .price small { font-size: 14px; font-weight: 600; color: #64748b; }
+  .plan ul { list-style: none; margin-top: 14px; }
+  .plan li { font-size: 14px; padding: 7px 0; border-bottom: 1px solid #f1f5f9; line-height: 1.5; }
+  .plan li:last-child { border-bottom: none; }
+  .btn { display: block; text-align: center; font-size: 14px; font-weight: 700; border-radius: 10px; padding: 12px; margin-top: 18px; text-decoration: none; background: #0d9488; color: #fff; }
+  .btn.ghost { background: #fff; color: #12233a; border: 1px solid #e2e8f0; }
+  .grace { margin-top: 22px; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 20px; font-size: 14px; line-height: 1.7; }
+  .grace b { color: #0f766e; }
+  footer { text-align: center; margin-top: 26px; font-size: 13px; color: #94a3b8; }
+  footer a { color: #64748b; font-weight: 600; text-decoration: none; }
+  @media (max-width: 760px) { .plans { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Shop Worker — Plans</h1>
+  <p class="sub">Your shop orders, organised automatically.<br>Start with a 7-day free trial. No card needed.</p>
+
+  <div class="plans">
+    <div class="plan">
+      <h2>Trial</h2>
+      <div class="price">$0 <small>for 7 days</small></div>
+      <ul>
+        <li>Full Regular for 7 days</li>
+        <li>20 summaries in the 7 days</li>
+        <li>Automatic + email summaries</li>
+        <li>Timer every 30 or 60 minutes</li>
+        <li>No card needed to start</li>
+        <li>After 7 days you pay or stop</li>
+      </ul>
+      <a class="btn" href="/">Start free trial</a>
+    </div>
+
+    <div class="plan hot">
+      <h2>Regular</h2>
+      <div class="price">$18 <small>a month</small></div>
+      <ul>
+        <li>100 summaries a month</li>
+        <li>Automatic email summaries</li>
+        <li>Timer every 30 or 60 minutes</li>
+        <li>Summary on the page and by email</li>
+        <li>Token count shown</li>
+        <li>Help included</li>
+        <li>We set it up for you</li>
+        <li>Yearly: $216 a year — pay 12 months, get 13 months</li>
+      </ul>
+      <a class="btn" href="/">Start free trial</a>
+    </div>
+
+    <div class="plan">
+      <h2>Plus</h2>
+      <div class="price">$36 <small>a month</small></div>
+      <ul>
+        <li>Everything in Regular</li>
+        <li>200 summaries a month</li>
+        <li>Timer every 15, 30 or 60 minutes</li>
+        <li>Summary by email AND WhatsApp</li>
+        <li>All 6 jobs: orders, email sorting, invoices, meetings, weekly report, finding files</li>
+        <li>Priority help</li>
+        <li>Yearly: $432 a year — pay 12 months, get 13 months</li>
+      </ul>
+      <a class="btn" href="/">Start free trial</a>
+    </div>
+  </div>
+
+  <div class="grace">
+    <b>If a payment fails:</b> Monthly plan — you get <b>3 days free</b> before summaries stop.
+    Yearly plan — you get <b>1 month free</b> before summaries stop.
+    Pay any time and it starts again at once. Nothing is deleted.
+  </div>
+
+  <div class="grace">
+    <b>First 100 shops free:</b> the first 100 shops get the Plus plan free while we are testing.
+    After that, beta testers pay half price forever — Regular $9 a month, Plus $18 a month — as long as they keep paying.
+  </div>
+
+  <footer><a href="/">Back to dashboard</a> · Shop Worker</footer>
+</div>
+</body>
+</html>
