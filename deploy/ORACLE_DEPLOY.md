@@ -34,7 +34,7 @@ second Caddy on ports 80/443.
 ## Deploy (browser task, with Asif)
 
 1. In CasaOS Files, extract `shop-worker-api.zip` to `/DATA/shop-worker-api` (so `/DATA/shop-worker-api/server/src/index.js`, `db/schema.sql`, `start.sh` and `docker-compose.yml` all exist).
-2. Paste `deploy/docker-compose.yml` into CasaOS Apps → Custom Install, replacing every `PASTE_...` placeholder. Keep the single quotes around secrets — passwords may contain characters that break YAML unquoted.
+2. Paste `deploy/docker-compose.yml` into CasaOS Apps → Custom Install, replacing every `PASTE_...` placeholder. Do NOT put quotes around the values — in this list form the quotes become part of the value, so the password will not match. If a password has a character YAML dislikes, change the password instead.
 3. Install. First boot installs dependencies, then the API migrates the database and starts.
 4. In NPM (http://89.168.66.145:81, Asif's PC only): add a Proxy Host — domain `shopworker-api.agktech.online`, forward to the `shopworker-api` container's IP, port `8788`, SSL → Request a new certificate, Force SSL on. Get the container IP first: `docker inspect shopworker-api --format '{{ .NetworkSettings.IPAddress }}'`. (The container name does not resolve from inside NPM — same as BusinessOS.)
 5. Check `https://shopworker-api.agktech.online/api/health` returns `{"ok":true,"db":true}`.
