@@ -33,6 +33,8 @@
   .alert.red p { color: #991b1b; }
   .btn { font-family: inherit; font-size: 13px; font-weight: 600; border-radius: 9px; padding: 9px 14px; cursor: pointer; border: 1px solid transparent; }
   .btn-amber { background: #b45309; color: #fff; }
+  .btn-green { background: #15803d; color: #fff; }
+  .btn:disabled { opacity: .75; cursor: default; }
   .btn-teal { background: #0d9488; color: #fff; }
   .btn-ghost { background: #fff; color: #12233a; border-color: #e2e8f0; }
   .btn:disabled { opacity: 0.5; cursor: default; }
@@ -212,7 +214,7 @@
           <small>Regular: 30 or 60 minutes. Plus: 15, 30 or 60 minutes.</small>
         </div>
         <div class="field"><label>Monthly token limit</label><input id="set-tokens" type="number" min="1000" step="1000"><small>Your Gemini key limit for the month. Default 1,000,000.</small></div>
-        <div class="field"><label>Your free Gemini key</label><input id="set-key" type="password" placeholder="Paste your key from Google AI Studio (free, 2 minutes)"><small>Your key is stored encrypted on our server. It can only ask questions — it cannot read email or spend money.</small></div>
+        <div class="field"><label>Your free Gemini key</label><input id="set-key" type="password" placeholder="Paste your key from Google AI Studio (free, 2 minutes)"><small><span id="key-status">Checking your key…</span> — your key is stored encrypted on our server. It can only ask questions — it cannot read email or spend money.</small></div>
         <p style="margin-top:14px;"><button class="btn btn-teal" id="save-settings" type="button">Save settings</button> <span class="note" id="settings-note"></span></p>
       </section>
 
@@ -256,26 +258,43 @@
     }
     S.el('plan-card').innerHTML = '<b>' + S.esc(c.plan.charAt(0).toUpperCase() + c.plan.slice(1)) + ' plan</b><p>' + (c.plan === 'regular' ? '$18 a month · 100 summaries a month' : c.plan === 'plus' ? '$36 a month · 200 summaries a month' : 'Trial · 20 summaries in 7 days' + trialLeft) + '</p>';
     S.el('gemini-key-note').textContent = c.hasGeminiKey
-      ? 'Your key: saved ✓ — a free Gemini key, pasted once in Settings. Every summary shows its own token count, so you always see what your key is used for.'
-      : 'Your key: not saved yet — paste your free Gemini key in Settings below.';
+      ? 'Gemini key: saved on server ✓ — a free Gemini key, pasted once in Settings. Every summary shows its own token count, so you always see what your key is used for.'
+      : 'Gemini key: no key on server — paste your free Gemini key in Settings below.';
+    S.el('key-status').textContent = c.hasGeminiKey ? 'Key saved on server ✓' : 'No key on server';
     if (c.isOwner) S.el('nav-admin').style.display = 'block';
 
     var ga = S.el('gmail-alert');
+    var rb = S.el('reallow-btn');
+    function setGmailBtn(text, cls, disabled) {
+      rb.textContent = text;
+      rb.className = 'btn ' + cls;
+      rb.disabled = !!disabled;
+    }
     if (c.gmailConnected) {
       var days = c.gmailDaysLeft;
-      if (days !== null && days <= 2) {
-        ga.style.display = 'flex';
-        S.el('gmail-alert-title').textContent = 'Gmail expires in ' + days + ' day' + (days === 1 ? '' : 's') + ' — tap to re-allow, or summaries will stop.';
+      ga.style.display = 'flex';
+      if (days !== null && days <= 0) {
+        S.el('gmail-alert-title').textContent = 'Gmail expires today — reconnect now, or summaries will stop.';
         S.el('gmail-alert-text').textContent = 'While we are in Testing, the Gmail permission lasts 7 days.';
+        setGmailBtn('Reconnect now — expires today', 'btn-amber', false);
+      } else if (days !== null && days <= 2) {
+        S.el('gmail-alert-title').textContent = 'Gmail expires in ' + days + ' day' + (days === 1 ? '' : 's') + ' — reconnect now, or summaries will stop.';
+        S.el('gmail-alert-text').textContent = 'While we are in Testing, the Gmail permission lasts 7 days.';
+        setGmailBtn('Reconnect — ' + days + ' day' + (days === 1 ? '' : 's') + ' left', 'btn-amber', false);
       } else if (days !== null) {
-        ga.style.display = 'flex';
         S.el('gmail-alert-title').textContent = 'Gmail connected — ' + days + ' days left';
-        S.el('gmail-alert-text').textContent = 'Tap to re-allow, or summaries will stop.';
-      } else { ga.style.display = 'none'; }
+        S.el('gmail-alert-text').textContent = 'Summaries are running. No need to do anything until the time runs low.';
+        setGmailBtn('Gmail connected ✓', 'btn-green', true);
+      } else {
+        S.el('gmail-alert-title').textContent = 'Gmail connected';
+        S.el('gmail-alert-text').textContent = 'Summaries are running.';
+        setGmailBtn('Gmail connected ✓', 'btn-green', true);
+      }
     } else {
       ga.style.display = 'flex';
-      S.el('gmail-alert-title').textContent = 'Gmail disconnected — tap to reconnect.';
+      S.el('gmail-alert-title').textContent = 'Gmail disconnected — tap to connect.';
       S.el('gmail-alert-text').textContent = 'Summaries stop until Gmail is connected again.';
+      setGmailBtn('Connect Gmail', 'btn-amber', false);
     }
     S.el('blocked-alert').style.display = c.status === 'blocked' ? 'block' : 'none';
 
