@@ -39,7 +39,9 @@ function parseCookies(req) {
 
 function setSession(res, payload) {
   const cookie = signSession(config.sessionSecret, payload);
-  const attrs = ['Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=2592000']; // 30 days
+  const attrs = ['Path=/', 'HttpOnly', 'SameSite=None', 'Max-Age=2592000']; // 30 days
+  // SameSite=None + Secure: the frontend lives on another site
+  // (shop-worker.pages.dev), so the cookie must travel cross-site.
   if (config.apiPublicUrl.startsWith('https://')) attrs.push('Secure');
   res.setHeader('Set-Cookie', `sw_session=${cookie}; ${attrs.join('; ')}`);
 }
@@ -172,12 +174,15 @@ async function handle(req, res) {
         await db.query(`UPDATE customers SET ${updates.join(', ')} WHERE id=$${params.length}`, params);
       }
       setSession(res, { sub: customer.id, email: customer.email, exp: Math.floor(Date.now() / 1000) + 2592000 });
-      res.writeHead(302, { Location: '/' });
+      // Back to the frontend, not the API root (which has no page).
+      res.writeHead(302, { Location: config.corsOrigin || '/' });
       return res.end();
     }
 
     if (path === '/api/auth/logout' && req.method === 'POST') {
-      res.setHeader('Set-Cookie', 'sw_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+      const attrs = ['Path=/', 'HttpOnly', 'SameSite=None', 'Max-Age=0'];
+      if (config.apiPublicUrl.startsWith('https://')) attrs.push('Secure');
+      res.setHeader('Set-Cookie', `sw_session=; ${attrs.join('; ')}`);
       return json(res, 200, { ok: true });
     }
 
