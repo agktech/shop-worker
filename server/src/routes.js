@@ -321,7 +321,7 @@ async function handle(req, res) {
 
       if (path === '/api/admin/customers' && req.method === 'GET') {
         const { rows } = await db.query(
-          `SELECT c.id, c.email, c.shop_name, c.plan_id, c.status, c.created_at, c.gmail_expires_at,
+          `SELECT c.id, c.email, c.shop_name, c.plan_id, c.status, c.created_at, c.gmail_connected, c.gmail_expires_at,
                   c.trial_ends_at, COALESCE(t.summaries_count,0) AS month_summaries,
                   COALESCE(t.tokens_used,0) AS month_tokens
              FROM customers c

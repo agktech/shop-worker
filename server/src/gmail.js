@@ -1,4 +1,7 @@
-// Shop Worker server — Gmail API (read-only + send as the customer).
+// Shop Worker server — Gmail API (read + send as the customer).
+// Scopes in config.js: gmail.readonly (read orders) + gmail.send
+// (send the summary email / reminders). Send needs gmail.send —
+// readonly alone fails with 403 on /messages/send.
 // All calls use the customer's own Gmail token, never ours.
 const google = require('./google');
 const config = require('./config');

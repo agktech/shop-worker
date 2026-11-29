@@ -180,7 +180,7 @@
           <div class="bar-label" id="bar-summaries-label">…</div>
           <div class="bar" style="margin-top:10px;"><i id="bar-tokens"></i></div>
           <div class="bar-label" id="bar-tokens-label">…</div>
-          <p style="font-size:12px;color:#64748b;margin-top:12px;line-height:1.6;">Your key: free Gemini key, pasted once in Settings. Every summary shows its own token count, so you always see what your key is used for.</p>
+          <p id="gemini-key-note" style="font-size:12px;color:#64748b;margin-top:12px;line-height:1.6;">Checking your key…</p>
         </section>
       </div>
 
@@ -249,7 +249,15 @@
     S.el('shop-title').textContent = c.shopName || c.email;
     S.el('shop-sub').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · Timer: every ' + c.checkIntervalMinutes + ' minutes';
     S.el('plan-badge').textContent = c.plan.charAt(0).toUpperCase() + c.plan.slice(1);
-    S.el('plan-card').innerHTML = '<b>' + S.esc(c.plan.charAt(0).toUpperCase() + c.plan.slice(1)) + ' plan</b><p>' + (c.plan === 'regular' ? '$18 a month · 100 summaries a month' : c.plan === 'plus' ? '$36 a month · 200 summaries a month' : 'Trial · 20 summaries in 7 days') + '</p>';
+    var trialLeft = '';
+    if (c.plan === 'trial' && c.trialEndsAt) {
+      var daysLeft = Math.max(0, Math.ceil((new Date(c.trialEndsAt).getTime() - Date.now()) / 86400000));
+      trialLeft = ' · ' + daysLeft + ' day' + (daysLeft === 1 ? '' : 's') + ' left';
+    }
+    S.el('plan-card').innerHTML = '<b>' + S.esc(c.plan.charAt(0).toUpperCase() + c.plan.slice(1)) + ' plan</b><p>' + (c.plan === 'regular' ? '$18 a month · 100 summaries a month' : c.plan === 'plus' ? '$36 a month · 200 summaries a month' : 'Trial · 20 summaries in 7 days' + trialLeft) + '</p>';
+    S.el('gemini-key-note').textContent = c.hasGeminiKey
+      ? 'Your key: saved ✓ — a free Gemini key, pasted once in Settings. Every summary shows its own token count, so you always see what your key is used for.'
+      : 'Your key: not saved yet — paste your free Gemini key in Settings below.';
     if (c.isOwner) S.el('nav-admin').style.display = 'block';
 
     var ga = S.el('gmail-alert');
@@ -350,8 +358,15 @@
     S.el('freshNote').textContent = 'Making a fresh summary…';
     try {
       var r = await S.api('/api/summary/now', { method: 'POST' });
-      S.el('freshNote').textContent = r.ok ? (r.headline || 'Fresh summary ready just now.') : (r.message || 'No summary made.');
-      if (r.ok) load();
+      if (r.ok && r.empty) {
+        // No new mail: nothing new was saved, so do NOT reload the old
+        // summary over this note. Show the check time instead.
+        var when = r.checkedAt ? new Date(r.checkedAt).toLocaleTimeString() : 'just now';
+        S.el('freshNote').textContent = 'Checked ' + when + ' — no new orders.';
+      } else {
+        S.el('freshNote').textContent = r.ok ? (r.headline || 'Fresh summary ready just now.') : (r.message || 'No summary made.');
+        if (r.ok) load();
+      }
     } catch (e) { S.el('freshNote').textContent = 'Could not make a summary: ' + e.message; }
     btn.disabled = false;
   });

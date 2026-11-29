@@ -24,9 +24,15 @@ const config = {
   // One summary costs less than one cent. Never log it.
   geminiFallbackKey: env('GEMINI_FALLBACK_KEY', ''),
   geminiModel: 'gemini-3-flash-preview', // gemini-2.5-flash returns 404, do not use
+  // gmail.send is REQUIRED: the worker sends the summary email and the
+  // Gmail-expiry reminder from the customer's own Gmail (gmail.js
+  // sendAsCustomer calls /messages/send). gmail.readonly alone cannot
+  // send — with readonly only, every summary email fails with 403.
+  // Adding this scope means every customer must re-allow Gmail once.
   gmailScopes: [
     'openid', 'email', 'profile',
     'https://www.googleapis.com/auth/gmail.readonly',
+    'https://www.googleapis.com/auth/gmail.send',
   ],
   missing() {
     return REQUIRED.filter((k) => !process.env[k]);

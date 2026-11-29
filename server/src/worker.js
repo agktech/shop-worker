@@ -34,7 +34,11 @@ async function runSummaryForCustomer(customer, { manual = false } = {}) {
   const ids = await gmail.listNewMessageIds(customer, since);
   if (ids.length === 0) {
     await db.query(`UPDATE customers SET last_checked_at=now() WHERE id=$1`, [customer.id]);
-    return { ok: true, empty: true, headline: 'No new orders.' };
+    // No new mail: do NOT save a summary row (that would burn one of the
+    // customer's 20/100/200 summaries for nothing). Return the check time
+    // so the dashboard can show "Checked just now — no new orders."
+    // instead of silently showing yesterday's summary again.
+    return { ok: true, empty: true, headline: 'No new orders.', checkedAt: new Date().toISOString() };
   }
   const messages = [];
   for (const { id } of ids) {
@@ -47,7 +51,7 @@ async function runSummaryForCustomer(customer, { manual = false } = {}) {
   }
   if (messages.length === 0) {
     await db.query(`UPDATE customers SET last_checked_at=now() WHERE id=$1`, [customer.id]);
-    return { ok: true, empty: true, headline: 'No new orders.' };
+    return { ok: true, empty: true, headline: 'No new orders.', checkedAt: new Date().toISOString() };
   }
 
   const apiKey = customer.gemini_key

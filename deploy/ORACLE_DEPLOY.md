@@ -21,7 +21,7 @@ second Caddy on ports 80/443.
    - Google Cloud Console → the project used for the service → APIs & Services → Credentials → Create Credentials → OAuth client ID → **Web application**.
    - Authorized redirect URI (exactly): `https://shopworker-api.agktech.online/api/auth/callback`
    - OAuth consent screen: app name "Shop Worker", user type **External**, publishing status **Testing** (100 users, grants last 7 days).
-   - Scopes: `openid`, `email`, `profile`, `https://www.googleapis.com/auth/gmail.readonly`.
+   - Scopes: `openid`, `email`, `profile`, `https://www.googleapis.com/auth/gmail.readonly`, `https://www.googleapis.com/auth/gmail.send` (send is needed — the worker sends the summary email from the customer's Gmail; readonly alone cannot send).
    - Copy the Client ID + Client Secret — they go into the compose file as `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. They are typed only inside the browser and live only in the compose file on the server. Never in chat, files, or logs.
    - The Gmail API must be enabled for the project (APIs & Services → Library → Gmail API → Enable).
 2. **DNS A record:** `shopworker-api.agktech.online` → `89.168.66.145`.
