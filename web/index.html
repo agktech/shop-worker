@@ -79,6 +79,9 @@
   .field { margin-top: 12px; }
   .field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; }
   .field input, .field select, .field textarea { width: 100%; font-family: inherit; font-size: 14px; padding: 9px 11px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff; color: #12233a; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .presets button { font-family: inherit; font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 8px; border: 1px solid #e2e8f0; background: #fff; color: #12233a; cursor: pointer; }
+  .presets button:hover { border-color: #0d9488; color: #0f766e; }
   .field small { color: #64748b; font-size: 12px; }
   .signin { max-width: 460px; margin: 12vh auto; text-align: center; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 36px 28px; }
   .signin h1 { font-size: 22px; font-weight: 800; }
@@ -209,9 +212,18 @@
         <div class="field"><label>Business type</label>
           <select id="set-type"><option value="shop">Shop</option><option value="doctor">Doctor / clinic</option><option value="hotel">Hotel</option><option value="tutor">Tutor</option><option value="trader">Trader</option></select>
         </div>
-        <div class="field"><label>Check Gmail every</label>
-          <select id="set-timer"><option value="15">15 minutes (Plus only)</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select>
-          <small>Regular: 30 or 60 minutes. Plus: 15, 30 or 60 minutes.</small>
+        <div class="field"><label>Check Gmail every (minutes)</label>
+          <input id="set-timer" type="number" min="15" max="1440" step="1" inputmode="numeric">
+          <div class="presets" id="timer-presets">
+            <button type="button" data-min="30">30 min</button>
+            <button type="button" data-min="60">1 hour</button>
+            <button type="button" data-min="120">2 hours</button>
+            <button type="button" data-min="240">4 hours</button>
+            <button type="button" data-min="360">6 hours</button>
+            <button type="button" data-min="720">12 hours</button>
+            <button type="button" data-min="1440">24 hours</button>
+          </div>
+          <small id="timer-help">Type any time in minutes, or tap a button above, then Save settings. Fastest check on your plan: <span id="timer-min">30</span> minutes. Longest: 24 hours (1440 minutes). Longer gaps make your free summaries last longer.</small>
         </div>
         <div class="field"><label>Monthly token limit</label><input id="set-tokens" type="number" min="1000" step="1000"><small>Your Gemini key limit for the month. Default 1,000,000.</small></div>
         <div class="field"><label>Your free Gemini key</label><input id="set-key" type="password" placeholder="Paste your key from Google AI Studio (free, 2 minutes)"><small><span id="key-status">Checking your key…</span> — your key is stored encrypted on our server. It can only ask questions — it cannot read email or spend money.</small></div>
@@ -236,7 +248,12 @@
     S.el('view-app').style.display = view === 'app' ? 'block' : 'none';
   }
 
-  function planCap(plan) { return plan === 'plus' ? 200 : plan === 'regular' ? 100 : 20; }
+  function planMin(plan) { return plan === 'plus' ? 15 : 30; }
+  function timerWords(min) {
+    min = Number(min) || 30;
+    if (min >= 60 && min % 60 === 0) { var h = min / 60; return 'every ' + h + (h === 1 ? ' hour' : ' hours'); }
+    return 'every ' + min + ' minutes';
+  }
 
   async function load() {
     var data;
@@ -249,7 +266,7 @@
     show('app');
     var c = data.customer, u = data.usage;
     S.el('shop-title').textContent = c.shopName || c.email;
-    S.el('shop-sub').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · Timer: every ' + c.checkIntervalMinutes + ' minutes';
+    S.el('shop-sub').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · Timer: ' + timerWords(c.checkIntervalMinutes);
     S.el('plan-badge').textContent = c.plan.charAt(0).toUpperCase() + c.plan.slice(1);
     var trialLeft = '';
     if (c.plan === 'trial' && c.trialEndsAt) {
@@ -332,7 +349,9 @@
     // Settings form
     S.el('set-shop').value = c.shopName || '';
     S.el('set-type').value = c.businessType || 'shop';
-    S.el('set-timer').value = String(c.checkIntervalMinutes || 30);
+    S.el('set-timer').value = String(c.checkIntervalMinutes || 360);
+    S.el('set-timer').min = planMin(c.plan);
+    S.el('timer-min').textContent = String(planMin(c.plan));
     S.el('set-tokens').value = c.tokenLimitMonthly || 1000000;
   }
 
@@ -413,7 +432,16 @@
   }
   S.el('order-search').addEventListener('input', reloadOrders);
   S.el('order-status').addEventListener('change', reloadOrders);
+  S.el('timer-presets').querySelectorAll('button').forEach(function (b) {
+    b.addEventListener('click', function () { S.el('set-timer').value = b.dataset.min; });
+  });
   S.el('save-settings').addEventListener('click', async function () {
+    var mins = Number(S.el('set-timer').value);
+    var min = Number(S.el('set-timer').min) || 30;
+    if (!Number.isInteger(mins) || mins < min || mins > 1440) {
+      S.el('settings-note').textContent = 'Timer must be ' + min + ' to 1440 minutes on your plan.';
+      return;
+    }
     var body = {
       shopName: S.el('set-shop').value,
       businessType: S.el('set-type').value,

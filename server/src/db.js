@@ -29,6 +29,10 @@ async function migrate() {
   const schemaPath = path.join(__dirname, '..', '..', 'db', 'schema.sql');
   const sql = fs.readFileSync(schemaPath, 'utf8');
   await p.query(sql);
+  // Default timer for new signups is 6 hours (360 min): at 30 min a busy
+  // shop could burn all 20 trial summaries in under a day. The schema
+  // DEFAULT above only applies to fresh tables, so set it here too.
+  await p.query(`ALTER TABLE customers ALTER COLUMN check_interval_minutes SET DEFAULT 360`).catch(() => {});
   for (const [id, name, price, perMonth, trialCap, minutes, wa] of PLANS) {
     await p.query(
       `INSERT INTO plans (id, name, price_cents, summaries_per_month, trial_cap, check_minutes, whatsapp)

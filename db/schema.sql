@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS customers (
   billing_cycle         TEXT NOT NULL DEFAULT 'monthly', -- monthly | yearly
   grace_until           TIMESTAMPTZ,
   auto_enabled          BOOLEAN NOT NULL DEFAULT TRUE,
-  check_interval_minutes INTEGER NOT NULL DEFAULT 30,
+  check_interval_minutes INTEGER NOT NULL DEFAULT 360,
   token_limit_monthly   INTEGER NOT NULL DEFAULT 1000000,
   gmail_connected       BOOLEAN NOT NULL DEFAULT FALSE,
   gmail_expires_at      TIMESTAMPTZ,

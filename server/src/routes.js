@@ -294,7 +294,10 @@ async function handle(req, res) {
       if (typeof body.shopName === 'string') set('shop_name', body.shopName.slice(0, 120));
       if (['shop', 'doctor', 'hotel', 'tutor', 'trader'].includes(body.businessType)) set('business_type', body.businessType);
       if (typeof body.autoEnabled === 'boolean') set('auto_enabled', body.autoEnabled);
-      if ([15, 30, 60].includes(minutes) && minutes >= planMin) set('check_interval_minutes', minutes);
+      // Timer: any whole minutes from the plan minimum (Regular/Trial 30, Plus 15)
+      // up to 24 hours (1440). The sweep runs every minute and checks
+      // last_checked_at + interval, so any value works — no fixed list.
+      if (Number.isInteger(minutes) && minutes >= planMin && minutes <= 1440) set('check_interval_minutes', minutes);
       if (Number.isInteger(body.tokenLimitMonthly) && body.tokenLimitMonthly >= 1000) set('token_limit_monthly', body.tokenLimitMonthly);
       if (typeof body.geminiKey === 'string' && body.geminiKey.trim()) set('gemini_key', encrypt(config.encryptionKey, body.geminiKey.trim()));
       if (!updates.length) return json(res, 400, { error: 'nothing to update' });
