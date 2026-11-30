@@ -22,7 +22,23 @@ const config = {
   apiPublicUrl: env('API_PUBLIC_URL', ''),
   // Fallback Gemini key (ours) used only when a customer has no key yet.
   // One summary costs less than one cent. Never log it.
+  // NOTE: forwarding-mode shops NEVER use this key — their own key is
+  // required (worker.js). The fallback is Google-mode only.
   geminiFallbackKey: env('GEMINI_FALLBACK_KEY', ''),
+  // Forwarding way (Way B): the Cloudflare Email Worker POSTs inbound mail
+  // to /api/inbound with this shared secret in the X-Inbound-Secret header.
+  // Empty = the endpoint refuses everything (fail closed).
+  inboundSecret: env('INBOUND_SECRET', ''),
+  // Sending in forwarding mode: 'postfix' (our own Postfix on the Oracle
+  // server, SMTP to localhost:25) or 'ses' (Amazon SES over SMTP).
+  // From address is always no-reply.orders@agktechhub.com (send.js).
+  sendProvider: env('SEND_PROVIDER', 'postfix'),
+  sesSmtpHost: env('SES_SMTP_HOST', ''),
+  sesSmtpPort: Number(env('SES_SMTP_PORT', '465')),
+  sesSmtpUser: env('SES_SMTP_USER', ''),
+  sesSmtpPass: env('SES_SMTP_PASSWORD', ''),
+  forwardingDomain: 'orders.agktechhub.com',
+  fromAddress: 'no-reply.orders@agktechhub.com',
   geminiModel: 'gemini-3-flash-preview', // gemini-2.5-flash returns 404, do not use
   // gmail.send is REQUIRED: the worker sends the summary email and the
   // Gmail-expiry reminder from the customer's own Gmail (gmail.js

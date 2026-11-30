@@ -13,13 +13,14 @@
   h1 { font-size: 30px; font-weight: 800; letter-spacing: -0.5px; text-align: center; }
   .sub { text-align: center; color: #64748b; font-size: 15px; margin-top: 8px; line-height: 1.6; }
   .plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 30px; }
-  .plan { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 24px; }
+  .plan { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; }
   .plan.hot { border-color: #0d9488; border-width: 2px; }
   .plan h2 { font-size: 18px; font-weight: 800; }
   .price { font-size: 34px; font-weight: 800; margin-top: 10px; letter-spacing: -0.5px; }
   .price small { font-size: 14px; font-weight: 600; color: #64748b; }
   .pkr { font-size: 15px; font-weight: 700; color: #0f766e; margin-top: 4px; }
-  .plan ul { list-style: none; margin-top: 14px; }
+  .plan ul { list-style: none; margin-top: 14px; margin-bottom: 18px; }
+  .plan .btn { margin-top: auto; }
   .plan li { font-size: 14px; padding: 7px 0; border-bottom: 1px solid #f1f5f9; line-height: 1.5; }
   .plan li:last-child { border-bottom: none; }
   .btn { display: block; text-align: center; font-size: 14px; font-weight: 700; border-radius: 10px; padding: 12px; margin-top: 18px; text-decoration: none; background: #0d9488; color: #fff; }
@@ -61,7 +62,6 @@
         <li>Timer: you pick, every 30 minutes to 24 hours</li>
         <li>Summary on the page and by email</li>
         <li>Order book in the app + download as Excel</li>
-        <li>Google Sheets order book — your orders go to your own Sheet</li>
         <li>Token count shown</li>
         <li>Help included</li>
         <li>We set it up for you</li>
@@ -78,7 +78,7 @@
         <li>Everything in Regular</li>
         <li>200 summaries a month</li>
         <li>Timer: you pick, every 15 minutes to 24 hours</li>
-        <li>Summary by email AND WhatsApp</li>
+        <li>Summary by email — WhatsApp after v1</li>
         <li>All 6 jobs: orders, email sorting, invoices, meetings, weekly report, finding files</li>
         <li>Priority help</li>
         <li>Yearly: $432 a year — pay 12 months, get 13 months (Rs 120,960 a year)</li>
@@ -94,8 +94,9 @@
   </div>
 
   <div class="grace">
-    <b>First 100 shops free:</b> the first 100 shops get the Plus plan free while we are testing.
-    After that, beta testers pay half price forever — Regular $9 a month (Rs 2,520), Plus $18 a month (Rs 5,040) — as long as they keep paying.
+    <b>First 20 shops free for 2 months:</b> the first 20 shops get the Regular plan free for 2 months, first come, first served.
+    After 2 months, they pay the full price — Regular $18 a month (Rs 5,040). After the 20 seats fill, new shops get a 7-day free trial, then pay the full price.
+    One rule: use it at least once every 2 weeks. If a free shop sends no orders for 2 weeks, the seat goes to the next shop.
   </div>
 
   <footer><a href="/">Back to dashboard</a> · Shop Worker</footer>

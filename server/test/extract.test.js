@@ -30,6 +30,29 @@ test('parses Gemini JSON, strips fences, fills defaults', () => {
   assert.match(out.headline, /1 new order/);
 });
 
+test('prompt tells Gemini never to guess a price', () => {
+  const p = extract.buildSummaryPrompt('Al Noor', 'shop', [
+    { from: 'a@b.com', date: 'Sat, 29 Nov 2026', subject: 'Order', body: 'I want a gift box' },
+  ]);
+  assert.match(p, /never guess a price/i);
+  assert.match(p, /unconfirmed/i);
+});
+
+test('parses an unconfirmed order: amount stays null, flag is kept', () => {
+  const raw = '{"orders":[{"customer":"Sara","item":"Gift box","amount":null,"currency":"AED","date":"2026-12-01","question":false,"unconfirmed":true}],"questions":[],"headline":"1 new order.","body":"Sara — Gift box — UNCONFIRMED"}';
+  const out = extract.parseSummaryResponse(raw);
+  assert.equal(out.orders.length, 1);
+  assert.equal(out.orders[0].amount, null);
+  assert.equal(out.orders[0].unconfirmed, true);
+});
+
+test('a stated price still parses as a number, unconfirmed false', () => {
+  const raw = '{"orders":[{"customer":"Ahmed","item":"2x Perfume","amount":240,"currency":"AED","date":"2026-11-29","question":false}],"questions":[],"headline":"1 new order.","body":"Ahmed — 2x Perfume — AED 240"}';
+  const out = extract.parseSummaryResponse(raw);
+  assert.equal(out.orders[0].amount, 240);
+  assert.equal(out.orders[0].unconfirmed, false);
+});
+
 test('empty reply becomes "No new orders."', () => {
   const out = extract.parseSummaryResponse('{"orders":[],"questions":[],"headline":"No new orders.","body":""}');
   assert.equal(out.orders.length, 0);

@@ -21,7 +21,7 @@
   .side-card { margin-top: auto; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); border-radius: 12px; padding: 14px; }
   .side-card b { font-size: 13px; display: block; }
   .side-card p { font-size: 12px; color: #94a3b8; margin-top: 4px; line-height: 1.5; }
-  main { flex: 1; padding: 26px 28px 40px; max-width: 1080px; }
+  main { flex: 1; padding: 26px 28px 40px; max-width: 1080px; min-width: 0; }
   header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
   header h1 { font-size: 24px; font-weight: 800; letter-spacing: -0.4px; }
   header p { font-size: 13px; color: #64748b; margin-top: 3px; }
@@ -108,8 +108,8 @@
         <p class="sub">Block stops their summaries at once. Unblock starts them again.</p>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Shop</th><th>Gmail</th><th>Plan</th><th>Summaries</th><th>Tokens</th><th>Gmail left</th><th>Status</th><th></th></tr></thead>
-            <tbody id="customers-body"><tr><td colspan="8">No customers yet.</td></tr></tbody>
+            <thead><tr><th>Shop</th><th>Gmail</th><th>Way</th><th>Plan</th><th>Summaries</th><th>Tokens</th><th>Gmail left</th><th>Status</th><th></th></tr></thead>
+            <tbody id="customers-body"><tr><td colspan="9">No customers yet.</td></tr></tbody>
           </table>
         </div>
       </section>
@@ -174,14 +174,17 @@
     S.el('stat-revenue').textContent = '$' + (stats.revenueCents / 100);
 
     var body = S.el('customers-body');
-    if (!list.length) { body.innerHTML = '<tr><td colspan="8">No customers yet.</td></tr>'; }
+    if (!list.length) { body.innerHTML = '<tr><td colspan="9">No customers yet.</td></tr>'; }
     else {
       body.innerHTML = list.map(function (c) {
         var pill = pillFor(c);
         var cap = CAPS[c.plan_id] || 100;
         var days = c.gmailDaysLeft;
         var blocked = c.status === 'blocked';
-        return '<tr' + (blocked ? ' class="blocked-row"' : '') + '><td><b>' + S.esc(c.shop_name || c.email) + '</b></td><td>' + S.esc(c.email) + '</td><td>' + S.esc(c.plan_id) + '</td><td>' + c.month_summaries + ' / ' + cap + '</td><td>' + Number(c.month_tokens || 0).toLocaleString() + '</td><td>' + (days === null || days === undefined ? '—' : days + ' days') + '</td><td><span class="pill ' + pill[0] + '">' + pill[1] + '</span></td><td>' + (blocked
+        var way = c.intake_mode === 'forwarding'
+          ? '<span title="' + S.esc(c.forwarding_address || '') + '">Forwarding</span>'
+          : 'Google';
+        return '<tr' + (blocked ? ' class="blocked-row"' : '') + '><td><b>' + S.esc(c.shop_name || c.email) + '</b></td><td>' + S.esc(c.email) + '</td><td>' + way + '</td><td>' + S.esc(c.plan_id) + '</td><td>' + c.month_summaries + ' / ' + cap + '</td><td>' + Number(c.month_tokens || 0).toLocaleString() + '</td><td>' + (days === null || days === undefined ? '—' : days + ' days') + '</td><td><span class="pill ' + pill[0] + '">' + pill[1] + '</span></td><td>' + (blocked
           ? '<button class="btn btn-unblock" type="button" data-unblock="' + c.id + '">Unblock</button>'
           : '<button class="btn btn-block" type="button" data-block="' + c.id + '">Block</button>') + '</td></tr>';
       }).join('');
@@ -202,7 +205,11 @@
 
     var att = stats.needsAttention || [];
     S.el('attention-body').innerHTML = att.length
-      ? att.map(function (a) { return S.esc(a.shop_name || a.email) + ' — ' + (a.gmail_expires_at && new Date(a.gmail_expires_at) < new Date(Date.now() + 2 * 86400000) ? 'Gmail expires soon.' : 'Trial ends soon.'); }).join('<br>')
+      ? att.map(function (a) {
+          var msg = a.forwarding_stale ? 'Forwarding mail stopped (no mail in 3 days).'
+            : (a.gmail_expires_at && new Date(a.gmail_expires_at) < new Date(Date.now() + 2 * 86400000) ? 'Gmail expires soon.' : 'Trial ends soon.');
+          return S.esc(a.shop_name || a.email) + ' — ' + msg;
+        }).join('<br>')
       : 'Nothing needs attention.';
 
     var rev = S.el('revenue-body');

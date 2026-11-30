@@ -38,6 +38,15 @@ async function migrate() {
   await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS sheets_spreadsheet_id TEXT`).catch(() => {});
   await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS sheets_last_sync_at TIMESTAMPTZ`).catch(() => {});
   await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS sheets_last_error TEXT`).catch(() => {});
+  // Forwarding way columns (added 1 Dec 2026): same pattern — the live
+  // table predates them. Existing shops that already connected Gmail stay
+  // on the Google way; only they get intake_mode='google'. New signups
+  // are 'forwarding' (the column default + the signup INSERT).
+  await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS intake_mode TEXT NOT NULL DEFAULT 'forwarding'`).catch(() => {});
+  await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS forwarding_address TEXT UNIQUE`).catch(() => {});
+  await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS forwarding_code TEXT`).catch(() => {});
+  await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS forwarding_verified_at TIMESTAMPTZ`).catch(() => {});
+  await p.query(`UPDATE customers SET intake_mode='google' WHERE gmail_connected AND forwarding_address IS NULL`).catch(() => {});
   for (const [id, name, price, perMonth, trialCap, minutes, wa] of PLANS) {
     await p.query(
       `INSERT INTO plans (id, name, price_cents, summaries_per_month, trial_cap, check_minutes, whatsapp)

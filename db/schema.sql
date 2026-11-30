@@ -41,6 +41,13 @@ CREATE TABLE IF NOT EXISTS customers (
   gmail_access_token    TEXT,              -- AES-256-GCM, short-lived
   gmail_token_expiry    TIMESTAMPTZ,
   gemini_key            TEXT,              -- AES-256-GCM, customer's own free key
+  -- Forwarding way (Way B, 1 Dec 2026): how orders reach the shop.
+  -- 'google' = read the shop's Gmail (as today); 'forwarding' = the shop
+  -- forwards mail to their own address below. New signups are 'forwarding'.
+  intake_mode           TEXT NOT NULL DEFAULT 'forwarding',  -- google | forwarding
+  forwarding_address    TEXT UNIQUE,       -- shop-<10 random chars>@orders.agktechhub.com
+  forwarding_code       TEXT,              -- Gmail forwarding confirmation code
+  forwarding_verified_at TIMESTAMPTZ,      -- when the code last arrived
   sheets_spreadsheet_id TEXT,              -- Google Sheets order book (sheets.js)
   sheets_last_sync_at   TIMESTAMPTZ,
   sheets_last_error     TEXT,
@@ -92,6 +99,27 @@ CREATE TABLE IF NOT EXISTS orders (
   UNIQUE (customer_id, gmail_message_id),
   UNIQUE (customer_id, dedup_key)
 );
+
+-- Incoming mail (forwarding way only): raw forwarded mail as it arrives
+-- from the Cloudflare Email Worker. Only the summary + order lines are
+-- kept long-term — the raw row is deleted after 30 days (worker cleanup).
+-- processed = already read by a successful summary. Confirmation mail
+-- (Gmail forwarding code) is stored processed=true at once: the code is
+-- not an order and Gemini must never see it.
+CREATE TABLE IF NOT EXISTS incoming_messages (
+  id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  customer_id      UUID NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  from_addr        TEXT,
+  subject          TEXT,
+  body_text        TEXT,
+  received_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  gmail_message_id TEXT,               -- NULL for forwarded mail (no Gmail id)
+  processed        BOOLEAN NOT NULL DEFAULT FALSE,
+  is_confirmation  BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_incoming_customer_unprocessed ON incoming_messages (customer_id, processed, received_at);
+CREATE INDEX IF NOT EXISTS idx_incoming_received_at ON incoming_messages (received_at);
 
 -- Blocked (who is blocked, why, since when)
 CREATE TABLE IF NOT EXISTS blocked (

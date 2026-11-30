@@ -6,8 +6,12 @@ const config = require('./config');
 const db = require('./db');
 const google = require('./google');
 const gmail = require('./gmail');
+const gemini = require('./gemini');
 const worker = require('./worker');
 const limits = require('./limits');
+const forwarding = require('./forwarding');
+const inbound = require('./inbound');
+const send = require('./send');
 const { encrypt, decrypt, signSession, verifySession } = require('./crypto');
 
 function json(res, status, obj) {
@@ -68,7 +72,22 @@ function publicCustomer(c) {
     gmailDaysLeft: google.gmailDaysLeft(c),
     hasGeminiKey: Boolean(c.gemini_key),
     isOwner: isOwner(c),
+    // Forwarding way (Way B): the shop's own routing address + Gmail code.
+    intakeMode: c.intake_mode || 'google',
+    forwardingAddress: c.forwarding_address || null,
+    forwardingCode: c.forwarding_code || null,
+    forwardingVerifiedAt: c.forwarding_verified_at || null,
   };
+}
+
+// Forwarding status for one customer: last inbound mail + stale warning.
+// stale = mail used to arrive, but nothing for 3 days (forwarding may be broken).
+async function forwardingInfo(customerId) {
+  const { rows } = await db.query(
+    `SELECT MAX(received_at) AS last FROM incoming_messages WHERE customer_id=$1`,
+    [customerId],
+  );
+  return forwarding.forwardingStatus(rows[0]?.last || null);
 }
 
 async function usageFor(customerId) {
@@ -126,6 +145,19 @@ async function handle(req, res) {
       return json(res, 200, { ok: true, db: dbOk, time: new Date().toISOString() });
     }
 
+    // ---- Inbound mail (forwarding way) — shared-secret auth, NO session.
+    // The Cloudflare Email Worker posts here. Wrong secret = 401, no detail.
+    // Unknown address / bad input = 200 + dropped (never reveal, never throw).
+    if (path === '/api/inbound' && req.method === 'POST') {
+      if (!inbound.checkSecret(req.headers['x-inbound-secret'])) {
+        return json(res, 401, { error: 'unauthorized' });
+      }
+      const body = await readBody(req).catch(() => null);
+      if (!body || typeof body !== 'object') return json(res, 200, { ok: true, dropped: true });
+      const result = await inbound.processInbound(db, body);
+      return json(res, 200, result);
+    }
+
     // ---- Sign-in (Google) ----
     if (path === '/api/auth/google' && req.method === 'GET') {
       const state = crypto.randomBytes(16).toString('hex');
@@ -144,14 +176,26 @@ async function handle(req, res) {
       const me = await google.userinfo(tokens.access_token);
       const now = new Date();
       const trialEnds = new Date(now.getTime() + 7 * 86400000);
-      const { rows } = await db.query(
-        `INSERT INTO customers (google_sub, email, name, plan_id, status, trial_started_at, trial_ends_at, plan_started_at)
-         VALUES ($1,$2,$3,'trial','trial',now(),$4,now())
-         ON CONFLICT (email) DO UPDATE SET google_sub=EXCLUDED.google_sub, name=EXCLUDED.name
-         RETURNING *`,
-        [me.sub, me.email.toLowerCase(), me.name || '', trialEnds],
-      );
-      const customer = rows[0];
+      // New signups are 'forwarding' with their own routing address.
+      // Existing customers (ON CONFLICT) keep their mode and address.
+      let customer = null;
+      for (let attempt = 0; attempt < 3 && !customer; attempt++) {
+        const address = forwarding.generateAddress();
+        try {
+          const { rows } = await db.query(
+            `INSERT INTO customers (google_sub, email, name, plan_id, status, trial_started_at, trial_ends_at, plan_started_at, intake_mode, forwarding_address)
+             VALUES ($1,$2,$3,'trial','trial',now(),$4,now(),'forwarding',$5)
+             ON CONFLICT (email) DO UPDATE SET google_sub=EXCLUDED.google_sub, name=EXCLUDED.name
+             RETURNING *`,
+            [me.sub, me.email.toLowerCase(), me.name || '', trialEnds, address],
+          );
+          customer = rows[0];
+        } catch (e) {
+          // Random address collided with another shop's (near-impossible):
+          // try a fresh one. Anything else is a real error — stop.
+          if (e.code !== '23505' || attempt === 2) throw e;
+        }
+      }
       // Gmail tokens (encrypted at rest). Refresh token only comes on first consent.
       const updates = [];
       const params = [];
@@ -204,10 +248,11 @@ async function handle(req, res) {
         [customer.id],
       );
       const orders = await db.query(
-        `SELECT id, received_at, customer_name, order_text, amount, currency, source, status
+        `SELECT id, received_at, customer_name, order_text, amount, currency, source, status, extra
            FROM orders WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 20`,
         [customer.id],
       );
+      const fwd = await forwardingInfo(customer.id);
       const lastSummary = await db.query(
         `SELECT tokens_used FROM summaries WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 1`,
         [customer.id],
@@ -224,6 +269,17 @@ async function handle(req, res) {
         latestSummary: latest.rows[0] || null,
         lastSummaryTokens: lastSummary.rows[0]?.tokens_used || 0,
         orders: orders.rows,
+        // Forwarding way: address, Gmail code, last mail + stale warning,
+        // and whether summaries are stopped for want of the shop's own key.
+        forwarding: {
+          address: customer.forwarding_address || null,
+          code: customer.forwarding_code || null,
+          verifiedAt: customer.forwarding_verified_at || null,
+          lastMailAt: fwd.lastMailAt,
+          hasMail: fwd.hasMail,
+          stale: fwd.stale,
+          needsKey: customer.intake_mode === 'forwarding' && !customer.gemini_key,
+        },
         sheets: {
           spreadsheetId: sheet.sheets_spreadsheet_id || null,
           url: sheet.sheets_spreadsheet_id ? sheets.sheetUrl(sheet.sheets_spreadsheet_id) : null,
@@ -246,7 +302,7 @@ async function handle(req, res) {
       if (status) { params.push(status); where.push(`status=$${params.length}`); }
       if (q) { params.push(`%${q}%`); where.push(`(customer_name ILIKE $${params.length} OR order_text ILIKE $${params.length})`); }
       const { rows } = await db.query(
-        `SELECT id, received_at, customer_name, order_text, amount, currency, source, status
+        `SELECT id, received_at, customer_name, order_text, amount, currency, source, status, extra
            FROM orders WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 100`,
         params,
       );
@@ -288,11 +344,16 @@ async function handle(req, res) {
     }
 
     if (path === '/api/settings' && req.method === 'GET') {
+      const fwd = await forwardingInfo(customer.id);
       return json(res, 200, {
         shopName: customer.shop_name, businessType: customer.business_type,
         autoEnabled: customer.auto_enabled, checkIntervalMinutes: customer.check_interval_minutes,
         tokenLimitMonthly: customer.token_limit_monthly, hasGeminiKey: Boolean(customer.gemini_key),
         gmailConnected: customer.gmail_connected, gmailDaysLeft: google.gmailDaysLeft(customer),
+        intakeMode: customer.intake_mode || 'google',
+        forwardingAddress: customer.forwarding_address || null,
+        forwardingVerifiedAt: customer.forwarding_verified_at || null,
+        forwardingLastMailAt: fwd.lastMailAt, forwardingStale: fwd.stale,
       });
     }
 
@@ -306,6 +367,21 @@ async function handle(req, res) {
       if (typeof body.shopName === 'string') set('shop_name', body.shopName.slice(0, 120));
       if (['shop', 'doctor', 'hotel', 'tutor', 'trader'].includes(body.businessType)) set('business_type', body.businessType);
       if (typeof body.autoEnabled === 'boolean') set('auto_enabled', body.autoEnabled);
+      // Intake mode switch: a shop can move between Google and forwarding.
+      // Switching to forwarding without an address makes one for them.
+      if (body.intakeMode === 'google' || body.intakeMode === 'forwarding') {
+        set('intake_mode', body.intakeMode);
+        if (body.intakeMode === 'forwarding' && !customer.forwarding_address) {
+          set('forwarding_address', forwarding.generateAddress());
+        }
+      }
+      // New routing address: the old one stops working at once (the Worker
+      // routes by the address on the row, and the old one matches nothing).
+      if (body.resetForwardingAddress === true) {
+        set('forwarding_address', forwarding.generateAddress());
+        set('forwarding_code', null);
+        set('forwarding_verified_at', null);
+      }
       // Timer: any whole minutes from the plan minimum (Regular/Trial 30, Plus 15)
       // up to 24 hours (1440). The sweep runs every minute and checks
       // last_checked_at + interval, so any value works — no fixed list.
@@ -316,6 +392,49 @@ async function handle(req, res) {
       params.push(customer.id);
       await db.query(`UPDATE customers SET ${updates.join(', ')}, updated_at=now() WHERE id=$${params.length}`, params);
       return json(res, 200, { ok: true });
+    }
+
+    // ---- Forwarding way: test + reset (signed-in customer only) ----
+    if (path === '/api/forwarding/test-connection' && req.method === 'POST') {
+      if (!customer.forwarding_address) return json(res, 400, { error: 'no forwarding address yet' });
+      try {
+        await send.sendMail({
+          to: customer.forwarding_address,
+          subject: 'Shop Worker test mail — please ignore',
+          text: 'This is a test from Shop Worker. If you see "Test mail arrived" on your dashboard, your forwarding address works.\n\n— Shop Worker',
+        });
+        return json(res, 200, { ok: true, sentAt: new Date().toISOString() });
+      } catch (e) {
+        console.error('[api] test mail failed', e.message);
+        return json(res, 500, { error: `could not send the test mail: ${e.message}` });
+      }
+    }
+
+    if (path === '/api/forwarding/test-key' && req.method === 'POST') {
+      const body = await readBody(req).catch(() => ({}));
+      // Test the key in the box (which may not be saved yet); fall back to
+      // the stored key. The key is never logged and never returned.
+      const pasted = typeof body.key === 'string' ? body.key.trim() : '';
+      let key = pasted || null;
+      if (!key && customer.gemini_key) {
+        try { key = decrypt(config.encryptionKey, customer.gemini_key); } catch { key = null; }
+      }
+      if (!key) return json(res, 200, { ok: false, reason: 'no_key' });
+      try {
+        const out = await gemini.generate(key, 'Reply with exactly: ok');
+        return json(res, 200, { ok: /ok/i.test(out.text || ''), reason: /ok/i.test(out.text || '') ? undefined : 'unexpected reply' });
+      } catch (e) {
+        return json(res, 200, { ok: false, reason: 'key_rejected', error: e.message });
+      }
+    }
+
+    if (path === '/api/forwarding/reset-address' && req.method === 'POST') {
+      const address = forwarding.generateAddress();
+      await db.query(
+        `UPDATE customers SET forwarding_address=$1, forwarding_code=NULL, forwarding_verified_at=NULL, updated_at=now() WHERE id=$2`,
+        [address, customer.id],
+      );
+      return json(res, 200, { ok: true, forwardingAddress: address });
     }
 
     const orderStatus = path.match(/^\/api\/orders\/([0-9a-f-]{36})\/status$/);
@@ -337,7 +456,7 @@ async function handle(req, res) {
       if (path === '/api/admin/customers' && req.method === 'GET') {
         const { rows } = await db.query(
           `SELECT c.id, c.email, c.shop_name, c.plan_id, c.status, c.created_at, c.gmail_connected, c.gmail_expires_at,
-                  c.trial_ends_at, COALESCE(t.summaries_count,0) AS month_summaries,
+                  c.trial_ends_at, c.intake_mode, c.forwarding_address, COALESCE(t.summaries_count,0) AS month_summaries,
                   COALESCE(t.tokens_used,0) AS month_tokens
              FROM customers c
              LEFT JOIN tokens t ON t.customer_id=c.id AND t.month=$1
@@ -352,8 +471,17 @@ async function handle(req, res) {
         const paying = await db.query(`SELECT plan_id, COUNT(*)::int AS n FROM customers WHERE status='active' GROUP BY plan_id`);
         const monthSum = await db.query(`SELECT COALESCE(SUM(summaries_count),0)::int AS n FROM tokens WHERE month=$1`, [limits.monthKey()]);
         const attention = await db.query(
-          `SELECT email, shop_name, plan_id, trial_ends_at, gmail_expires_at FROM customers
+          `SELECT email, shop_name, plan_id, trial_ends_at, gmail_expires_at, FALSE AS forwarding_stale FROM customers
             WHERE status IN ('trial','active') AND (trial_ends_at <= now() + interval '2 days' OR gmail_expires_at <= now() + interval '2 days')`,
+        );
+        // Forwarding shops whose mail stopped: verified once, but nothing
+        // arrived for 3 days — their forwarding rule may be broken.
+        const fwdStale = await db.query(
+          `SELECT email, shop_name, plan_id, trial_ends_at, NULL AS gmail_expires_at, TRUE AS forwarding_stale
+             FROM customers c
+            WHERE c.intake_mode='forwarding' AND c.status IN ('trial','active')
+              AND c.forwarding_verified_at IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM incoming_messages m WHERE m.customer_id=c.id AND m.received_at > now() - interval '3 days')`,
         );
         return json(res, 200, {
           totalCustomers: total.rows[0].n,
@@ -361,7 +489,7 @@ async function handle(req, res) {
           monthSummaries: monthSum.rows[0].n,
           // No payments in Phase 1: revenue is $0 until payment lands.
           revenueCents: 0,
-          needsAttention: attention.rows,
+          needsAttention: [...attention.rows, ...fwdStale.rows],
         });
       }
 

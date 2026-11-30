@@ -22,7 +22,7 @@
   .side-card { margin-top: auto; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); border-radius: 12px; padding: 14px; }
   .side-card b { font-size: 13px; display: block; }
   .side-card p { font-size: 12px; color: #94a3b8; margin-top: 4px; line-height: 1.5; }
-  main { flex: 1; padding: 26px 28px 40px; max-width: 1080px; }
+  main { flex: 1; padding: 26px 28px 40px; max-width: 1080px; min-width: 0; }
   header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
   header h1 { font-size: 24px; font-weight: 800; letter-spacing: -0.4px; }
   header p { font-size: 13px; color: #64748b; margin-top: 3px; }
@@ -93,6 +93,13 @@
   .nudge b { color: #0f766e; }
   #server-down { display: none; margin-top: 20px; background: #fef2f2; border: 1px solid #fca5a5; border-radius: 12px; padding: 14px 16px; font-size: 14px; color: #991b1b; }
   .email-view { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 13px; margin-top: 12px; font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+  .code-box { background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 10px; padding: 12px 14px; margin-top: 10px; font-size: 14px; line-height: 1.6; }
+  .code-box b { font-size: 19px; letter-spacing: 1px; }
+  .fwd-steps { margin: 10px 0 0 18px; font-size: 14px; line-height: 1.8; color: #334155; }
+  .addr-row { display: flex; gap: 8px; }
+  .addr-row input { flex: 1; min-width: 0; font-family: inherit; font-size: 14px; padding: 9px 11px; border: 1px solid #e2e8f0; border-radius: 9px; background: #f8fafc; color: #12233a; }
+  .mode-pick { display: flex; gap: 16px; flex-wrap: wrap; font-size: 14px; font-weight: 600; }
+  .mode-pick label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
   @media (max-width: 860px) {
     .sidebar { display: none; }
     main { padding: 20px 16px 32px; }
@@ -112,7 +119,7 @@
       <a href="#settings" id="nav-settings">Settings</a>
       <a href="/admin.html" id="nav-admin" style="display:none;">Owner dashboard</a>
     </nav>
-    <div class="side-card" id="plan-card"><b>…</b><p>…</p></div>
+    <div class="side-card" id="plan-card" style="display:none;"><b>…</b><p>…</p></div>
   </aside>
   <main>
     <!-- Sign-in view -->
@@ -145,6 +152,29 @@
       <div class="alert red" id="blocked-alert" style="display:none;">
         <div><b>Your account is blocked.</b><p id="blocked-text">Contact us to restart it.</p></div>
       </div>
+
+      <!-- Forwarding way: your own Shop Worker address (shown when intakeMode is 'forwarding') -->
+      <section class="card" id="forwarding-panel" style="display:none;margin-top:14px;">
+        <h2>Your Shop Worker address</h2>
+        <p style="font-size:13px;color:#64748b;margin-top:4px;line-height:1.6;">Your customers' order emails come here — not to your Gmail. Forward them once, and the order book fills itself.</p>
+        <div class="field"><label>Your forwarding address</label>
+          <div class="addr-row"><input id="fwd-address" type="text" readonly><button class="btn btn-ghost" id="fwd-copy-addr" type="button">Copy</button></div>
+        </div>
+        <ol class="fwd-steps">
+          <li>In your Gmail: Settings → Forwarding → add the address above.</li>
+          <li>Google sends a code to that address — it shows below. Type the code in Gmail once.</li>
+          <li>Forward all mail, or make a filter for order emails only. Done — orders arrive by themselves.</li>
+        </ol>
+        <div class="code-box" id="fwd-code-box" style="display:none;">Your Gmail code: <b id="fwd-code"></b><br><span style="font-size:13px;">Type it in Gmail → Settings → Forwarding. If the code runs out, tap re-send in Gmail and a new one arrives here.</span></div>
+        <p class="note" id="fwd-status" style="margin-top:12px;">…</p>
+        <div class="actions">
+          <button class="btn btn-ghost" id="fwd-copy-filter" type="button">Copy filter</button>
+          <button class="btn btn-teal" id="fwd-test-btn" type="button">Test connection</button>
+          <button class="btn btn-ghost" id="fwd-reset-btn" type="button">Reset forwarding address</button>
+        </div>
+        <p class="note" id="fwd-note"></p>
+        <p style="font-size:12px;color:#64748b;margin-top:10px;line-height:1.6;">Summaries come from no-reply.orders@agktechhub.com — check your spam folder for that address and move it to your inbox, or the emails will keep landing in spam. Even then, your orders are always safe on this dashboard.</p>
+      </section>
 
       <div class="stats">
         <div class="stat"><small>New orders today</small><strong id="stat-orders">0</strong><span id="stat-orders-sub">Orders found today</span></div>
@@ -212,11 +242,12 @@
 
       <section class="card orders-card" id="settings">
         <h2>Settings</h2>
+        <!-- How orders reach you: forwarding only (Asif, 1 Dec 2026 — Google way hidden, forwarding way only for shops). The Google way stays in the server code for existing Google-mode accounts and can be turned on by hand for a shop that asks for it. -->
         <div class="field"><label>Shop name</label><input id="set-shop" type="text" maxlength="120"></div>
         <div class="field"><label>Business type</label>
           <select id="set-type"><option value="shop">Shop</option><option value="doctor">Doctor / clinic</option><option value="hotel">Hotel</option><option value="tutor">Tutor</option><option value="trader">Trader</option></select>
         </div>
-        <div class="field"><label>Check Gmail every (minutes)</label>
+        <div class="field"><label>Check for new orders every (minutes)</label>
           <input id="set-timer" type="number" min="15" max="1440" step="1" inputmode="numeric">
           <div class="presets" id="timer-presets">
             <button type="button" data-min="30">30 min</button>
@@ -230,7 +261,9 @@
           <small id="timer-help">Type any time in minutes, or tap a button above, then Save settings. Fastest check on your plan: <span id="timer-min">30</span> minutes. Longest: 24 hours (1440 minutes). Longer gaps make your free summaries last longer.</small>
         </div>
         <div class="field"><label>Monthly token limit</label><input id="set-tokens" type="number" min="1000" step="1000"><small>Your Gemini key limit for the month. Default 1,000,000.</small></div>
-        <div class="field"><label>Your free Gemini key</label><input id="set-key" type="password" placeholder="Paste your key from Google AI Studio (free, 2 minutes)"><small><span id="key-status">Checking your key…</span> — your key is stored encrypted on our server. It can only ask questions — it cannot read email or spend money.</small></div>
+        <div class="field"><label>Your free Gemini key</label><input id="set-key" type="password" placeholder="Paste your key from Google AI Studio (free, 2 minutes)"><small><span id="key-status">Checking your key…</span> — your key is stored encrypted on our server. It can only ask questions — it cannot read email or spend money.</small>
+          <p style="margin-top:8px;"><button class="btn btn-ghost" id="test-key-btn" type="button">Test my key</button> <span class="note" id="key-test-note"></span></p>
+        </div>
         <p style="margin-top:14px;"><button class="btn btn-teal" id="save-settings" type="button">Save settings</button> <span class="note" id="settings-note"></span></p>
       </section>
 
@@ -260,6 +293,47 @@
     return 'every ' + min + ' minutes';
   }
 
+  function timeAgo(ts) {
+    if (!ts) return '';
+    var mins = Math.max(0, Math.floor((Date.now() - new Date(ts).getTime()) / 60000));
+    if (mins < 1) return 'just now';
+    if (mins < 60) return mins + ' minute' + (mins === 1 ? '' : 's') + ' ago';
+    var h = Math.floor(mins / 60);
+    if (h < 24) return h + ' hour' + (h === 1 ? '' : 's') + ' ago';
+    var d = Math.floor(h / 24);
+    return d + ' day' + (d === 1 ? '' : 's') + ' ago';
+  }
+
+  // Forwarding status line: active + last mail, or the 3-day warning.
+  function renderFwdStatus(fwd) {
+    var el = S.el('fwd-status');
+    if (!fwd) { el.textContent = ''; return; }
+    if (fwd.stale) {
+      el.textContent = 'We have not seen mail from you in 3 days. Please check your Gmail forwarding settings.';
+      el.style.color = '#b45309';
+    } else if (fwd.hasMail && fwd.lastMailAt) {
+      el.textContent = 'Forwarding: active, last mail ' + timeAgo(fwd.lastMailAt) + '.';
+      el.style.color = '#0d9488';
+    } else {
+      el.textContent = 'Waiting for your first forwarded mail — finish the steps above, then send a test order.';
+      el.style.color = '#64748b';
+    }
+  }
+
+  function copyText(text, noteEl, okMsg) {
+    function done() { if (noteEl) noteEl.textContent = okMsg; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+    } else { fallbackCopy(text); done(); }
+  }
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+
   async function load() {
     var data;
     try {
@@ -276,14 +350,32 @@
     var trialLeft = '';
     if (c.plan === 'trial' && c.trialEndsAt) {
       var daysLeft = Math.max(0, Math.ceil((new Date(c.trialEndsAt).getTime() - Date.now()) / 86400000));
-      trialLeft = ' · ' + daysLeft + ' day' + (daysLeft === 1 ? '' : 's') + ' left';
+      trialLeft = daysLeft + ' day' + (daysLeft === 1 ? '' : 's') + ' left';
     }
-    S.el('plan-card').innerHTML = '<b>' + S.esc(c.plan.charAt(0).toUpperCase() + c.plan.slice(1)) + ' plan</b><p>' + (c.plan === 'regular' ? '$18 a month · 100 summaries a month' : c.plan === 'plus' ? '$36 a month · 200 summaries a month' : 'Trial · 20 summaries in 7 days' + trialLeft) + '</p>';
+    S.el('plan-card').style.display = 'block';
+    S.el('plan-card').innerHTML = '<b>' + S.esc(c.plan.charAt(0).toUpperCase() + c.plan.slice(1)) + ' plan</b><p>' + (c.plan === 'regular' ? '$18 a month<br>100 summaries a month' : c.plan === 'plus' ? '$36 a month<br>200 summaries a month' : '20 summaries in 7 days' + (trialLeft ? '<br>' + trialLeft : '')) + '</p>';
     S.el('gemini-key-note').textContent = c.hasGeminiKey
       ? 'Gemini key: saved on server ✓ — a free Gemini key, pasted once in Settings. Every summary shows its own token count, so you always see what your key is used for.'
-      : 'Gemini key: no key on server — paste your free Gemini key in Settings below.';
+      : (c.intakeMode === 'forwarding'
+        ? 'Gemini key: no key on server — Paste your free Gemini key to start summaries. Summaries stop until you paste one.'
+        : 'Gemini key: no key on server — paste your free Gemini key in Settings below.');
     S.el('key-status').textContent = c.hasGeminiKey ? 'Key saved on server ✓' : 'No key on server';
     if (c.isOwner) S.el('nav-admin').style.display = 'block';
+
+    // Forwarding way: show the Shop Worker address panel, hide the Gmail box.
+    var fwd = data.forwarding || {};
+    var fp = S.el('forwarding-panel');
+    if (c.intakeMode === 'forwarding') {
+      fp.style.display = 'block';
+      S.el('gmail-alert').style.display = 'none';
+      S.el('fwd-address').value = fwd.address || 'Your address is being made…';
+      var cb = S.el('fwd-code-box');
+      if (fwd.code) { cb.style.display = 'block'; S.el('fwd-code').textContent = fwd.code; }
+      else cb.style.display = 'none';
+      renderFwdStatus(fwd);
+    } else {
+      fp.style.display = 'none';
+    }
 
     var ga = S.el('gmail-alert');
     var rb = S.el('reallow-btn');
@@ -292,7 +384,9 @@
       rb.className = 'btn ' + cls;
       rb.disabled = !!disabled;
     }
-    if (c.gmailConnected) {
+    if (c.intakeMode === 'forwarding') {
+      ga.style.display = 'none';
+    } else if (c.gmailConnected) {
       var days = c.gmailDaysLeft;
       ga.style.display = 'flex';
       if (days !== null && days <= 0) {
@@ -351,9 +445,9 @@
     renderOrders(data.orders || []);
     setAuto(c.autoEnabled);
 
-    // Google Sheets order book link / status (data.sheets comes from the API).
+    // Google Sheets order book link / status (Google way only — forwarding shops have no Sheet in their own Drive, so show nothing for them).
     var sn = S.el('sheets-note');
-    if (data.sheets) {
+    if (data.sheets && (c.intakeMode || 'google') === 'google') {
       if (data.sheets.error) {
         sn.style.display = 'block';
         sn.textContent = 'Google Sheet is not syncing: ' + data.sheets.error;
@@ -364,11 +458,16 @@
         sn.style.display = 'block';
         sn.textContent = 'New orders also go to your own Google Sheet.';
       }
+    } else {
+      sn.style.display = 'none';
     }
 
     // Settings form
     S.el('set-shop').value = c.shopName || '';
     S.el('set-type').value = c.businessType || 'shop';
+    document.querySelectorAll('input[name="set-mode"]').forEach(function (r) {
+      r.checked = r.value === (c.intakeMode || 'google');
+    });
     S.el('set-timer').value = String(c.checkIntervalMinutes || 360);
     S.el('set-timer').min = planMin(c.plan);
     S.el('timer-min').textContent = String(planMin(c.plan));
@@ -383,7 +482,10 @@
     var body = S.el('orders-body');
     if (!orders.length) { body.innerHTML = '<tr><td colspan="6">No orders yet.</td></tr>'; return; }
     body.innerHTML = orders.map(function (o) {
-      return '<tr data-id="' + o.id + '"><td>' + S.esc(new Date(o.received_at || o.created_at).toLocaleDateString('en-GB')) + '</td><td>' + S.esc(o.customer_name) + '</td><td>' + S.esc(o.order_text) + '</td><td><b>' + S.esc(S.money(o.amount, o.currency)) + '</b></td><td>' + S.esc(o.source) + '</td><td><span class="pill ' + pill(o.status) + '">' + S.esc(o.status) + '</span> <select data-order="' + o.id + '" style="font-family:inherit;font-size:12px;padding:4px;border:1px solid #e2e8f0;border-radius:7px;"><option value="">Change…</option><option>New</option><option>Processing</option><option>Completed</option></select></td></tr>';
+      var unconf = o.extra && o.extra.unconfirmed;
+      var amt = (o.amount === null || o.amount === undefined) ? '—' : S.money(o.amount, o.currency);
+      var tag = unconf ? ' <span class="pill pill-new" title="Price or item not stated in the email — not guessed">UNCONFIRMED</span>' : '';
+      return '<tr data-id="' + o.id + '"><td>' + S.esc(new Date(o.received_at || o.created_at).toLocaleDateString('en-GB')) + '</td><td>' + S.esc(o.customer_name) + '</td><td>' + S.esc(o.order_text) + '</td><td><b>' + S.esc(amt) + '</b>' + tag + '</td><td>' + S.esc(o.source) + '</td><td><span class="pill ' + pill(o.status) + '">' + S.esc(o.status) + '</span> <select data-order="' + o.id + '" style="font-family:inherit;font-size:12px;padding:4px;border:1px solid #e2e8f0;border-radius:7px;"><option value="">Change…</option><option>New</option><option>Processing</option><option>Completed</option></select></td></tr>';
     }).join('');
     body.querySelectorAll('select[data-order]').forEach(function (sel) {
       sel.addEventListener('change', async function () {
@@ -471,7 +573,7 @@
           Date: new Date(o.received_at || o.created_at).toISOString().slice(0, 10),
           Customer: o.customer_name || '',
           Order: o.order_text || '',
-          Amount: Number(o.amount) || 0,
+          Amount: (o.amount === null || o.amount === undefined) ? '' : Number(o.amount) || 0,
           Currency: o.currency || 'AED',
           Source: o.source || '',
           Status: o.status || '',
@@ -515,6 +617,7 @@
       businessType: S.el('set-type').value,
       checkIntervalMinutes: Number(S.el('set-timer').value),
       tokenLimitMonthly: Number(S.el('set-tokens').value),
+      intakeMode: (document.querySelector('input[name="set-mode"]:checked') || {}).value,
     };
     var key = S.el('set-key').value.trim();
     if (key) body.geminiKey = key;
@@ -524,6 +627,59 @@
       S.el('set-key').value = '';
       load();
     } catch (e) { S.el('settings-note').textContent = 'Could not save: ' + e.message; }
+  });
+
+      // Forwarding way buttons.
+  S.el('fwd-copy-addr').addEventListener('click', function () {
+    copyText(S.el('fwd-address').value, S.el('fwd-note'), 'Address copied.');
+  });
+  S.el('fwd-copy-filter').addEventListener('click', function () {
+    // A Gmail filter that forwards order emails only (instead of all mail).
+    var rule = 'In Gmail → Settings → Filters and blocked addresses → Create a new filter. '
+      + 'In "Has the words", type: order OR invoice OR receipt OR "cash on delivery". '
+      + 'Then tick "Forward it to" and pick ' + (S.el('fwd-address').value || 'your Shop Worker address') + '.';
+    copyText(rule, S.el('fwd-note'), 'Filter steps copied — paste them in Gmail.');
+  });
+  S.el('fwd-test-btn').addEventListener('click', async function () {
+    var note = S.el('fwd-note');
+    note.textContent = 'Test mail sent — waiting for it to arrive…';
+    try {
+      await S.api('/api/forwarding/test-connection', { method: 'POST' });
+      var tries = 0;
+      var poll = setInterval(async function () {
+        tries++;
+        var data = await S.api('/api/dashboard').catch(function () { return null; });
+        if (data && data.forwarding && data.forwarding.hasMail) {
+          clearInterval(poll);
+          note.textContent = 'Test mail arrived — your forwarding address works ✓';
+          renderFwdStatus(data.forwarding);
+        } else if (tries >= 20) {
+          clearInterval(poll);
+          note.textContent = 'No test mail yet after 1 minute — check again shortly. If it never arrives, check the address and try again.';
+        }
+      }, 3000);
+    } catch (e) { note.textContent = 'Could not send the test mail: ' + e.message; }
+  });
+  S.el('fwd-reset-btn').addEventListener('click', async function () {
+    if (!confirm('Make a new forwarding address? The old one stops working at once — forward to the new one instead.')) return;
+    try {
+      var r = await S.api('/api/forwarding/reset-address', { method: 'POST' });
+      S.el('fwd-address').value = r.forwardingAddress;
+      S.el('fwd-code-box').style.display = 'none';
+      S.el('fwd-note').textContent = 'New address made — update your Gmail forwarding to use it.';
+      renderFwdStatus({ hasMail: false });
+    } catch (e) { S.el('fwd-note').textContent = 'Could not make a new address: ' + e.message; }
+  });
+  S.el('test-key-btn').addEventListener('click', async function () {
+    var note = S.el('key-test-note');
+    note.textContent = 'Checking your key…';
+    try {
+      var r = await S.api('/api/forwarding/test-key', {
+        method: 'POST',
+        body: { key: S.el('set-key').value.trim() || undefined },
+      });
+      note.textContent = r.ok ? 'Key works ✓' : 'Key does not work — check it and try again.';
+    } catch (e) { note.textContent = 'Could not check the key: ' + e.message; }
   });
 
   load();
