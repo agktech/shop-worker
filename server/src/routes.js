@@ -212,12 +212,24 @@ async function handle(req, res) {
         `SELECT tokens_used FROM summaries WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 1`,
         [customer.id],
       );
+      const sheetRow = await db.query(
+        `SELECT sheets_spreadsheet_id, sheets_last_sync_at, sheets_last_error FROM customers WHERE id=$1`,
+        [customer.id],
+      );
+      const sheet = sheetRow.rows[0] || {};
+      const sheets = require('./sheets');
       return json(res, 200, {
         customer: publicCustomer(customer),
         usage: { ...usage, tokensLeft: Math.max(0, customer.token_limit_monthly - usage.monthTokens) },
         latestSummary: latest.rows[0] || null,
         lastSummaryTokens: lastSummary.rows[0]?.tokens_used || 0,
         orders: orders.rows,
+        sheets: {
+          spreadsheetId: sheet.sheets_spreadsheet_id || null,
+          url: sheet.sheets_spreadsheet_id ? sheets.sheetUrl(sheet.sheets_spreadsheet_id) : null,
+          lastSyncAt: sheet.sheets_last_sync_at || null,
+          error: sheet.sheets_last_error || null,
+        },
         nudge: limits.upgradeNudge(customer, usage.monthSummaries),
         limitMessage: limits.limitMessage(
           limits.summariesAllowed(customer, { trialUsed: usage.trialUsed, monthUsed: usage.monthSummaries }).reason,

@@ -1,5 +1,6 @@
-// Shop Worker server — Google OAuth (sign-in + Gmail read).
-// One web OAuth client, scopes: openid, email, profile, gmail.readonly.
+// Shop Worker server — Google OAuth (sign-in + Gmail read + Sheets order book).
+// One web OAuth client, scopes: openid, email, profile, gmail.readonly,
+// gmail.send, spreadsheets, drive.file.
 // The client is created in Google Cloud Console (Testing, 100 users).
 // This file only uses it; it never creates it.
 const config = require('./config');

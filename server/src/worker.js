@@ -8,6 +8,7 @@ const gmail = require('./gmail');
 const gemini = require('./gemini');
 const extract = require('./extract');
 const limits = require('./limits');
+const sheets = require('./sheets');
 const { decrypt } = require('./crypto');
 
 async function getCounts(customerId) {
@@ -70,17 +71,22 @@ async function runSummaryForCustomer(customer, { manual = false } = {}) {
      VALUES ($1,$2,$3,$4,$5,$6,'email',$7) RETURNING id, created_at`,
     [customer.id, summary.headline, summary.body, summary.orders.length, summary.questions.length, tokens, messages.map((m) => m.id)],
   );
+  const newOrders = [];
   for (const o of summary.orders) {
     // Dedup key: same order twice (two emails, one order) = one row.
     const crypto = require('node:crypto');
     const dedupKey = crypto.createHash('sha256')
       .update([o.customer, o.item, o.amount || 0, o.date || ''].join('|')).digest('hex');
-    await db.query(
+    const receivedAt = new Date();
+    const ins = await db.query(
       `INSERT INTO orders (customer_id, gmail_message_id, received_at, customer_name, order_text, amount, currency, source, status, dedup_key)
        VALUES ($1,$2,$3,$4,$5,$6,$7,'Gmail','New',$8)
-       ON CONFLICT (customer_id, dedup_key) DO NOTHING`,
-      [customer.id, messages[0]?.id || '', new Date(), o.customer, o.item, o.amount || 0, o.currency || 'AED', dedupKey],
-    ).catch((e) => console.error('[worker] order insert failed', e.message));
+       ON CONFLICT (customer_id, dedup_key) DO NOTHING RETURNING id`,
+      [customer.id, messages[0]?.id || '', receivedAt, o.customer, o.item, o.amount || 0, o.currency || 'AED', dedupKey],
+    ).catch((e) => { console.error('[worker] order insert failed', e.message); return { rows: [] }; });
+    if (ins.rows.length) {
+      newOrders.push({ received_at: receivedAt, customer_name: o.customer, order_text: o.item, amount: o.amount || 0, currency: o.currency || 'AED', source: 'Gmail', status: 'New' });
+    }
   }
   await db.query(
     `INSERT INTO tokens (customer_id, month, tokens_used, summaries_count) VALUES ($1,$2,$3,1)
@@ -89,6 +95,34 @@ async function runSummaryForCustomer(customer, { manual = false } = {}) {
     [customer.id, month, tokens],
   );
   await db.query(`UPDATE customers SET last_checked_at=now() WHERE id=$1`, [customer.id]);
+
+  // Google Sheets order book: add the new orders to the customer's own
+  // Sheet. Never fails the summary — a Sheets error is recorded and
+  // shown on the dashboard instead.
+  try {
+    const sheet = await sheets.syncOrders(customer, newOrders);
+    if (sheet.error) {
+      await db.query(`UPDATE customers SET sheets_last_error=$1 WHERE id=$2`,
+        [String(sheet.error).slice(0, 200), customer.id]);
+    } else if (sheet.sheetId) {
+      await db.query(
+        `UPDATE customers SET sheets_spreadsheet_id=$1, sheets_last_sync_at=now(), sheets_last_error=NULL WHERE id=$2`,
+        [sheet.sheetId, customer.id],
+      );
+      if (sheet.isNew) {
+        // Fresh sheet: fill it with every order so far, not just today's.
+        const all = await db.query(
+          `SELECT received_at, customer_name, order_text, amount, currency, source, status
+             FROM orders WHERE customer_id=$1 ORDER BY created_at ASC LIMIT 500`,
+          [customer.id],
+        );
+        await sheets.appendOrderRows(customer, sheet.sheetId, all.rows).catch((e) =>
+          console.error('[worker] sheets backfill failed', e.message));
+      }
+    }
+  } catch (e) {
+    console.error('[worker] sheets sync failed', e.message);
+  }
 
   // Email the summary to the customer, from their own Gmail.
   let sent = false;

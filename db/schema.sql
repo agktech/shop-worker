@@ -41,6 +41,9 @@ CREATE TABLE IF NOT EXISTS customers (
   gmail_access_token    TEXT,              -- AES-256-GCM, short-lived
   gmail_token_expiry    TIMESTAMPTZ,
   gemini_key            TEXT,              -- AES-256-GCM, customer's own free key
+  sheets_spreadsheet_id TEXT,              -- Google Sheets order book (sheets.js)
+  sheets_last_sync_at   TIMESTAMPTZ,
+  sheets_last_error     TEXT,
   last_checked_at       TIMESTAMPTZ,
   reminder_sent_at      TIMESTAMPTZ,
   created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),

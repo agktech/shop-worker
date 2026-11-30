@@ -33,6 +33,11 @@ async function migrate() {
   // shop could burn all 20 trial summaries in under a day. The schema
   // DEFAULT above only applies to fresh tables, so set it here too.
   await p.query(`ALTER TABLE customers ALTER COLUMN check_interval_minutes SET DEFAULT 360`).catch(() => {});
+  // Google Sheets order book columns (added 30 Nov 2026): the live table
+  // was created before schema.sql had them, so add them here too.
+  await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS sheets_spreadsheet_id TEXT`).catch(() => {});
+  await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS sheets_last_sync_at TIMESTAMPTZ`).catch(() => {});
+  await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS sheets_last_error TEXT`).catch(() => {});
   for (const [id, name, price, perMonth, trialCap, minutes, wa] of PLANS) {
     await p.query(
       `INSERT INTO plans (id, name, price_cents, summaries_per_month, trial_cap, check_minutes, whatsapp)

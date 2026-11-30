@@ -6,6 +6,7 @@
 <title>Shop Worker — Dashboard</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="/vendor/xlsx.full.min.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background: #f1f5f9; color: #12233a; }
@@ -146,7 +147,7 @@
       </div>
 
       <div class="stats">
-        <div class="stat"><small>New orders today</small><strong id="stat-orders">0</strong><span id="stat-orders-sub">…</span></div>
+        <div class="stat"><small>New orders today</small><strong id="stat-orders">0</strong><span id="stat-orders-sub">Orders found today</span></div>
         <div class="stat"><small>Questions, no reply</small><strong id="stat-questions">0</strong><span>Unanswered questions today</span></div>
         <div class="stat"><small>Summaries this month</small><strong id="stat-summaries">0</strong><span id="stat-summaries-sub">…</span></div>
         <div class="stat"><small>Tokens this month</small><strong id="stat-tokens">0</strong><span id="stat-tokens-sub">…</span></div>
@@ -191,11 +192,14 @@
 
       <section class="card orders-card">
         <h2>Order book</h2>
+        <p class="note" id="sheets-note" style="margin-top:6px;display:none;"></p>
         <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;">
           <input id="order-search" type="text" placeholder="Search orders…" style="font-family:inherit;font-size:14px;padding:8px 11px;border:1px solid #e2e8f0;border-radius:9px;flex:1;min-width:180px;">
           <select id="order-status" style="font-family:inherit;font-size:14px;padding:8px 11px;border:1px solid #e2e8f0;border-radius:9px;">
             <option value="">All statuses</option><option>New</option><option>Processing</option><option>Completed</option>
           </select>
+          <button class="btn btn-ghost" id="dl-excel" type="button">Download Excel</button>
+          <span class="note" id="dl-note"></span>
         </div>
         <div class="table-wrap">
           <table>
@@ -248,6 +252,7 @@
     S.el('view-app').style.display = view === 'app' ? 'block' : 'none';
   }
 
+  function planCap(plan) { return plan === 'plus' ? 200 : plan === 'regular' ? 100 : 20; }
   function planMin(plan) { return plan === 'plus' ? 15 : 30; }
   function timerWords(min) {
     min = Number(min) || 30;
@@ -346,6 +351,21 @@
     renderOrders(data.orders || []);
     setAuto(c.autoEnabled);
 
+    // Google Sheets order book link / status (data.sheets comes from the API).
+    var sn = S.el('sheets-note');
+    if (data.sheets) {
+      if (data.sheets.error) {
+        sn.style.display = 'block';
+        sn.textContent = 'Google Sheet is not syncing: ' + data.sheets.error;
+      } else if (data.sheets.url) {
+        sn.style.display = 'block';
+        sn.innerHTML = 'Google Sheet: <a href="' + S.esc(data.sheets.url) + '" target="_blank" rel="noopener">Open your Sheet</a>' + (data.sheets.lastSyncAt ? ' · synced ' + new Date(data.sheets.lastSyncAt).toLocaleString() : '');
+      } else {
+        sn.style.display = 'block';
+        sn.textContent = 'New orders also go to your own Google Sheet.';
+      }
+    }
+
     // Settings form
     S.el('set-shop').value = c.shopName || '';
     S.el('set-type').value = c.businessType || 'shop';
@@ -432,6 +452,54 @@
   }
   S.el('order-search').addEventListener('input', reloadOrders);
   S.el('order-status').addEventListener('change', reloadOrders);
+
+  // Download the order book as a real Excel (.xlsx) file. Uses SheetJS
+  // from CDN; if it fails to load, falls back to a .csv (still opens in Excel).
+  S.el('dl-excel').addEventListener('click', async function () {
+    var btn = S.el('dl-excel'), note = S.el('dl-note');
+    btn.disabled = true; note.textContent = 'Making your file…';
+    try {
+      var q = S.el('order-search').value, st = S.el('order-status').value;
+      var params = new URLSearchParams();
+      if (q) params.set('q', q);
+      if (st) params.set('status', st);
+      var d = await S.api('/api/orders?' + params.toString());
+      var orders = d.orders || [];
+      if (!orders.length) { note.textContent = 'No orders to download yet.'; return; }
+      var rows = orders.map(function (o) {
+        return {
+          Date: new Date(o.received_at || o.created_at).toISOString().slice(0, 10),
+          Customer: o.customer_name || '',
+          Order: o.order_text || '',
+          Amount: Number(o.amount) || 0,
+          Currency: o.currency || 'AED',
+          Source: o.source || '',
+          Status: o.status || '',
+        };
+      });
+      var stamp = new Date().toISOString().slice(0, 10);
+      if (window.XLSX) {
+        var ws = XLSX.utils.json_to_sheet(rows);
+        ws['!cols'] = [{ wch: 12 }, { wch: 22 }, { wch: 34 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 12 }];
+        var wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Orders');
+        XLSX.writeFile(wb, 'shop-worker-orders-' + stamp + '.xlsx');
+      } else {
+        var csv = ['Date,Customer,Order,Amount,Currency,Source,Status'].concat(rows.map(function (r) {
+          return [r.Date, r.Customer, r.Order, r.Amount, r.Currency, r.Source, r.Status].map(function (v) {
+            return '"' + String(v).replace(/"/g, '""') + '"';
+          }).join(',');
+        })).join('\n');
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+        a.download = 'shop-worker-orders-' + stamp + '.csv';
+        a.click();
+        URL.revokeObjectURL(a.href);
+      }
+      note.textContent = 'Downloaded ' + orders.length + ' order' + (orders.length === 1 ? '' : 's') + '.';
+    } catch (e) { note.textContent = 'Could not download: ' + e.message; }
+    finally { btn.disabled = false; }
+  });
   S.el('timer-presets').querySelectorAll('button').forEach(function (b) {
     b.addEventListener('click', function () { S.el('set-timer').value = b.dataset.min; });
   });

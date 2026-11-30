@@ -29,10 +29,17 @@ const config = {
   // sendAsCustomer calls /messages/send). gmail.readonly alone cannot
   // send — with readonly only, every summary email fails with 403.
   // Adding this scope means every customer must re-allow Gmail once.
+  // spreadsheets + drive.file are for the Google Sheets order book
+  // (sheets.js): the worker makes an "Order Book" Sheet in the
+  // customer's own Drive and adds each new order as a row. drive.file
+  // only sees files this app created, which is all find-or-create needs.
+  // Adding scopes also means every customer must re-allow Google once.
   gmailScopes: [
     'openid', 'email', 'profile',
     'https://www.googleapis.com/auth/gmail.readonly',
     'https://www.googleapis.com/auth/gmail.send',
+    'https://www.googleapis.com/auth/spreadsheets',
+    'https://www.googleapis.com/auth/drive.file',
   ],
   missing() {
     return REQUIRED.filter((k) => !process.env[k]);
