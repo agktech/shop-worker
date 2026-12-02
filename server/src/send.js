@@ -7,6 +7,10 @@
 //             unused until the SES account exists; code must not break
 //             when the SES env vars are absent — it only errors if the
 //             provider is picked and the env is missing.
+//   oracle  — Oracle Email Delivery over SMTP (endpoint + login from
+//             env, port 587 STARTTLS). Same fail-closed rule as SES:
+//             it only errors if the provider is picked and the env is
+//             missing. Oracle blocks outbound port 25, but 587 is open.
 // From address is ALWAYS no-reply.orders@agktechhub.com.
 // No provider ever adds a logo: the mail is exactly what we send.
 // Raw SMTP (node:net / node:tls), no new npm dependency.
@@ -189,6 +193,19 @@ async function sendMail({ to, subject, text, html, replyTo }, deps = {}) {
       throw new Error('SES is not set up yet — add SES_SMTP_HOST, SES_SMTP_USER and SES_SMTP_PASSWORD to the server env');
     }
     const port = config.sesSmtpPort || 465;
+    return smtp({
+      host, port, secure: port === 465, starttls: port === 587,
+      user, pass, from: FROM_ADDRESS, to, subject, text, html, replyTo,
+    });
+  }
+  if (provider === 'oracle') {
+    const host = config.oedSmtpHost;
+    const user = config.oedSmtpUser;
+    const pass = config.oedSmtpPass;
+    if (!host || !user || !pass) {
+      throw new Error('Oracle Email Delivery is not set up yet — add OED_SMTP_HOST, OED_SMTP_USER and OED_SMTP_PASSWORD to the server env');
+    }
+    const port = config.oedSmtpPort || 587;
     return smtp({
       host, port, secure: port === 465, starttls: port === 587,
       user, pass, from: FROM_ADDRESS, to, subject, text, html, replyTo,

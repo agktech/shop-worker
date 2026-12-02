@@ -30,13 +30,22 @@ const config = {
   // Empty = the endpoint refuses everything (fail closed).
   inboundSecret: env('INBOUND_SECRET', ''),
   // Sending in forwarding mode: 'postfix' (our own Postfix on the Oracle
-  // server, SMTP to localhost:25) or 'ses' (Amazon SES over SMTP).
+  // server, SMTP to localhost:25), 'ses' (Amazon SES over SMTP) or
+  // 'oracle' (Oracle Email Delivery over SMTP, port 587 STARTTLS).
   // From address is always no-reply.orders@agktechhub.com (send.js).
   sendProvider: env('SEND_PROVIDER', 'postfix'),
   sesSmtpHost: env('SES_SMTP_HOST', ''),
   sesSmtpPort: Number(env('SES_SMTP_PORT', '465')),
   sesSmtpUser: env('SES_SMTP_USER', ''),
   sesSmtpPass: env('SES_SMTP_PASSWORD', ''),
+  // Oracle Email Delivery (OCI, region eu-frankfurt-1): SMTP relay on
+  // port 587 with STARTTLS. Oracle blocks outbound port 25, but 587
+  // is open, so this works with no support request. First 100
+  // emails/day free, then $0.085 per 1,000.
+  oedSmtpHost: env('OED_SMTP_HOST', 'smtp.email.eu-frankfurt-1.oci.oraclecloud.com'),
+  oedSmtpPort: Number(env('OED_SMTP_PORT', '587')),
+  oedSmtpUser: env('OED_SMTP_USER', ''),
+  oedSmtpPass: env('OED_SMTP_PASSWORD', ''),
   forwardingDomain: 'orders.agktechhub.com',
   fromAddress: 'no-reply.orders@agktechhub.com',
   geminiModel: 'gemini-3-flash-preview', // gemini-2.5-flash returns 404, do not use

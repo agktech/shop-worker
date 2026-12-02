@@ -177,3 +177,86 @@ test('sendMail ses without env: clear error, and postfix still works with no SES
   await send.sendMail({ to: 'a@b.com', subject: 'Hi', text: 'hi' }, { smtp: fakeSmtp });
   assert.equal(got.host, '127.0.0.1');
 });
+
+test('sendMail oracle: uses the OED host with STARTTLS on 587 when provider is oracle', async () => {
+  const saved = { host: config.oedSmtpHost, user: config.oedSmtpUser, pass: config.oedSmtpPass, port: config.oedSmtpPort };
+  config.oedSmtpHost = 'smtp.email.eu-frankfurt-1.oci.oraclecloud.com';
+  config.oedSmtpUser = 'ocid1.user.oc1..example';
+  config.oedSmtpPass = 'secret';
+  config.oedSmtpPort = 587;
+  try {
+    let got = null;
+    const fakeSmtp = async (params) => { got = params; return true; };
+    await send.sendMail({ to: 'a@b.com', subject: 'Hi', text: 'hi' }, { provider: 'oracle', smtp: fakeSmtp });
+    assert.equal(got.host, 'smtp.email.eu-frankfurt-1.oci.oraclecloud.com');
+    assert.equal(got.port, 587);
+    assert.equal(got.secure, false);
+    assert.equal(got.starttls, true);
+    assert.equal(got.user, 'ocid1.user.oc1..example');
+    assert.equal(got.from, 'no-reply.orders@agktechhub.com');
+  } finally {
+    config.oedSmtpHost = saved.host; config.oedSmtpUser = saved.user;
+    config.oedSmtpPass = saved.pass; config.oedSmtpPort = saved.port;
+  }
+});
+
+test('sendMail oracle on port 465: implicit TLS, no STARTTLS', async () => {
+  const saved = { host: config.oedSmtpHost, user: config.oedSmtpUser, pass: config.oedSmtpPass, port: config.oedSmtpPort };
+  config.oedSmtpHost = 'smtp.email.eu-frankfurt-1.oci.oraclecloud.com';
+  config.oedSmtpUser = 'ocid1.user.oc1..example';
+  config.oedSmtpPass = 'secret';
+  config.oedSmtpPort = 465;
+  try {
+    let got = null;
+    const fakeSmtp = async (params) => { got = params; return true; };
+    await send.sendMail({ to: 'a@b.com', subject: 'Hi', text: 'hi' }, { provider: 'oracle', smtp: fakeSmtp });
+    assert.equal(got.port, 465);
+    assert.equal(got.secure, true);
+    assert.equal(got.starttls, false);
+    assert.equal(got.from, 'no-reply.orders@agktechhub.com');
+  } finally {
+    config.oedSmtpHost = saved.host; config.oedSmtpUser = saved.user;
+    config.oedSmtpPass = saved.pass; config.oedSmtpPort = saved.port;
+  }
+});
+
+test('sendMail oracle without env: clear error, and postfix still works with no OED env', async () => {
+  const saved = { host: config.oedSmtpHost, user: config.oedSmtpUser, pass: config.oedSmtpPass };
+  config.oedSmtpHost = ''; config.oedSmtpUser = ''; config.oedSmtpPass = '';
+  try {
+    await assert.rejects(
+      send.sendMail({ to: 'a@b.com', subject: 'Hi', text: 'hi' }, { provider: 'oracle' }),
+      /Oracle Email Delivery is not set up yet/,
+    );
+  } finally {
+    config.oedSmtpHost = saved.host; config.oedSmtpUser = saved.user; config.oedSmtpPass = saved.pass;
+  }
+  let got = null;
+  const fakeSmtp = async (params) => { got = params; return true; };
+  await send.sendMail({ to: 'a@b.com', subject: 'Hi', text: 'hi' }, { smtp: fakeSmtp });
+  assert.equal(got.host, '127.0.0.1');
+});
+
+test('sendMail oracle defaults: host and port come from config defaults when env is empty', async () => {
+  const saved = { user: config.oedSmtpUser, pass: config.oedSmtpPass };
+  config.oedSmtpUser = 'ocid1.user.oc1..example';
+  config.oedSmtpPass = 'secret';
+  try {
+    let got = null;
+    const fakeSmtp = async (params) => { got = params; return true; };
+    await send.sendMail({ to: 'a@b.com', subject: 'Hi', text: 'hi' }, { provider: 'oracle', smtp: fakeSmtp });
+    assert.equal(got.host, 'smtp.email.eu-frankfurt-1.oci.oraclecloud.com');
+    assert.equal(got.port, 587);
+    assert.equal(got.starttls, true);
+    assert.equal(got.from, 'no-reply.orders@agktechhub.com');
+  } finally {
+    config.oedSmtpUser = saved.user; config.oedSmtpPass = saved.pass;
+  }
+});
+
+test('sendMail unknown provider still throws', async () => {
+  await assert.rejects(
+    send.sendMail({ to: 'a@b.com', subject: 'Hi', text: 'hi' }, { provider: 'carrier-pigeon' }),
+    /unknown SEND_PROVIDER: carrier-pigeon/,
+  );
+});
