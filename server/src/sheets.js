@@ -138,7 +138,7 @@ async function syncOrders(customer, orders, deps = {}) {
     return { sheetId, isNew, error: null };
   } catch (e) {
     const error = needsReallow(e)
-      ? 'Sheets permission missing — tap Re-allow Gmail to let the order book sync.'
+      ? 'Google Sheets is not connected — your orders are in the app order book, and you can download them as Excel.'
       : e.message;
     return { sheetId: customer.sheets_spreadsheet_id || null, isNew: false, error };
   }

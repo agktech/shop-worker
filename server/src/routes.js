@@ -196,10 +196,15 @@ async function handle(req, res) {
           if (e.code !== '23505' || attempt === 2) throw e;
         }
       }
-      // Gmail tokens (encrypted at rest). Refresh token only comes on first consent.
+      // Gmail tokens (encrypted at rest). Only store them when Google
+      // actually granted Gmail access: sign-in-only grants (openid /
+      // email / profile) carry no Gmail scope, so such a customer must
+      // never be marked Gmail-connected. Refresh token only comes on
+      // first consent.
+      const hasGmail = google.hasGmailScope(tokens.scope);
       const updates = [];
       const params = [];
-      if (tokens.refresh_token) {
+      if (hasGmail && tokens.refresh_token) {
         updates.push(`gmail_refresh_token=$${params.length + 1}`);
         params.push(encrypt(config.encryptionKey, tokens.refresh_token));
         updates.push(`gmail_connected=TRUE`);
@@ -207,7 +212,7 @@ async function handle(req, res) {
         updates.push(`gmail_expires_at=$${params.length + 1}`);
         params.push(new Date(now.getTime() + 7 * 86400000));
       }
-      if (tokens.access_token) {
+      if (hasGmail && tokens.access_token) {
         updates.push(`gmail_access_token=$${params.length + 1}`);
         params.push(encrypt(config.encryptionKey, tokens.access_token));
         updates.push(`gmail_token_expiry=$${params.length + 1}`);

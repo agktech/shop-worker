@@ -87,12 +87,12 @@ describe('ensureSheet', () => {
 });
 
 describe('syncOrders', () => {
-  it('returns a re-allow message on 403 instead of throwing', async () => {
+  it('returns a plain note on 403 instead of throwing (Sheets is off — the app order book + Excel is the way)', async () => {
     const fetchImpl = mockFetch([
       ['drive/v3/files', { status: 403, body: { error: { message: 'insufficient permissions' } } }],
     ]);
     const r = await sheets.syncOrders(CUSTOMER, [{ customer_name: 'A' }], { ...DEPS, fetchImpl });
-    assert.equal(r.error, 'Sheets permission missing — tap Re-allow Gmail to let the order book sync.');
+    assert.equal(r.error, 'Google Sheets is not connected — your orders are in the app order book, and you can download them as Excel.');
     assert.equal(r.sheetId, null);
   });
 

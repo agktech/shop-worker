@@ -1,6 +1,8 @@
-// Shop Worker server — Google OAuth (sign-in + Gmail read + Sheets order book).
-// One web OAuth client, scopes: openid, email, profile, gmail.readonly,
-// gmail.send, spreadsheets, drive.file.
+// Shop Worker server — Google OAuth (sign-in only).
+// One web OAuth client, scopes: openid, email, profile — nothing else.
+// Google is only used to sign the customer in (name + email). The app
+// never reads their Gmail, Drive or Sheets: orders come in through the
+// forwarding address, and the order book lives in the app (+ Excel).
 // The client is created in Google Cloud Console (Testing, 100 users).
 // This file only uses it; it never creates it.
 const config = require('./config');
@@ -14,12 +16,22 @@ function authUrl(state) {
     client_id: config.googleClientId,
     redirect_uri: config.googleRedirectUri,
     response_type: 'code',
-    scope: config.gmailScopes.join(' '),
+    scope: config.googleScopes.join(' '),
     access_type: 'offline', // we need a refresh token for Gmail
     prompt: 'consent', // make sure a refresh token is returned every time
     state,
   });
   return `${AUTH_URL}?${q.toString()}`;
+}
+
+// True when a granted-scope string actually includes Gmail read access.
+// Sign-in-only grants (openid/email/profile) return false, so the
+// callback never marks such a customer as Gmail-connected.
+function hasGmailScope(scopeString) {
+  if (!scopeString) return false;
+  const granted = String(scopeString).split(/\s+/);
+  return granted.includes('https://www.googleapis.com/auth/gmail.readonly')
+    || granted.includes('https://www.googleapis.com/auth/gmail.send');
 }
 
 async function exchangeCode(code) {
@@ -76,4 +88,4 @@ function gmailDaysLeft(customer) {
   return Math.floor(ms / 86400000);
 }
 
-module.exports = { authUrl, exchangeCode, refreshAccess, userinfo, gmailDaysLeft };
+module.exports = { authUrl, exchangeCode, refreshAccess, userinfo, gmailDaysLeft, hasGmailScope };

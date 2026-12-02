@@ -49,23 +49,13 @@ const config = {
   forwardingDomain: 'orders.agktechhub.com',
   fromAddress: 'no-reply.orders@agktechhub.com',
   geminiModel: 'gemini-3-flash-preview', // gemini-2.5-flash returns 404, do not use
-  // gmail.send is REQUIRED: the worker sends the summary email and the
-  // Gmail-expiry reminder from the customer's own Gmail (gmail.js
-  // sendAsCustomer calls /messages/send). gmail.readonly alone cannot
-  // send — with readonly only, every summary email fails with 403.
-  // Adding this scope means every customer must re-allow Gmail once.
-  // spreadsheets + drive.file are for the Google Sheets order book
-  // (sheets.js): the worker makes an "Order Book" Sheet in the
-  // customer's own Drive and adds each new order as a row. drive.file
-  // only sees files this app created, which is all find-or-create needs.
-  // Adding scopes also means every customer must re-allow Google once.
-  gmailScopes: [
-    'openid', 'email', 'profile',
-    'https://www.googleapis.com/auth/gmail.readonly',
-    'https://www.googleapis.com/auth/gmail.send',
-    'https://www.googleapis.com/auth/spreadsheets',
-    'https://www.googleapis.com/auth/drive.file',
-  ],
+  // Google sign-in ONLY (decided 2 Dec 2026): the app asks Google for
+  // the customer's name and email, nothing else. No Gmail read, no
+  // Gmail send, no Drive, no Sheets — the forwarding way is the only
+  // way in, and the order book lives in the app (+ Excel download).
+  // Older tokens (the owner's Google-mode account) still carry the
+  // old scopes until they expire; new sign-ins get these three only.
+  googleScopes: ['openid', 'email', 'profile'],
   missing() {
     return REQUIRED.filter((k) => !process.env[k]);
   },
