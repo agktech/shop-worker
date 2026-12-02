@@ -93,6 +93,68 @@ test('sendSmtp with user/pass: AUTH LOGIN with base64 credentials', async () => 
   } finally { fake.server.close(); }
 });
 
+// Oracle Email Delivery only supports AUTH PLAIN (AUTH LOGIN gets 504),
+// so PLAIN is used whenever the server advertises it.
+const AUTH_PLAIN_REPLIES = [
+  '220 mail ready\r\n',
+  '250-localhost\r\n250 AUTH PLAIN LOGIN\r\n', // EHLO advertises PLAIN first
+  '235 OK\r\n', // AUTH PLAIN
+  '250 OK\r\n', // MAIL FROM
+  '250 OK\r\n', // RCPT TO
+  '354 End data\r\n', // DATA
+  '250 OK queued\r\n',
+  '221 Bye\r\n',
+];
+
+test('sendSmtp EHLO advertises PLAIN: AUTH PLAIN with the NUL user NUL pass blob', async () => {
+  const fake = await startFakeSmtp(AUTH_PLAIN_REPLIES);
+  try {
+    await send.sendSmtp({
+      host: '127.0.0.1', port: fake.port, secure: false, starttls: false,
+      user: 'AKIDEXAMPLE', pass: 'secret',
+      from: send.FROM_ADDRESS, to: 'a@b.com', subject: 'Hi', text: 'hi',
+    });
+    const blob = Buffer.from('\0AKIDEXAMPLE\0secret', 'utf8').toString('base64');
+    assert.ok(fake.received.includes(`AUTH PLAIN ${blob}`));
+    assert.equal(Buffer.from(blob, 'base64').toString('utf8'), '\0AKIDEXAMPLE\0secret');
+    assert.equal(fake.received.some((l) => /^AUTH LOGIN/.test(l)), false, 'LOGIN must not be sent');
+    const userB64 = Buffer.from('AKIDEXAMPLE', 'utf8').toString('base64');
+    const passB64 = Buffer.from('secret', 'utf8').toString('base64');
+    assert.equal(fake.received.includes(userB64), false, 'bare user line must not be sent');
+    assert.equal(fake.received.includes(passB64), false, 'bare pass line must not be sent');
+  } finally { fake.server.close(); }
+});
+
+const NO_AUTH_REPLIES = [
+  '220 mail ready\r\n',
+  '250-localhost\r\n250 SIZE 1000000\r\n', // EHLO, no AUTH line at all
+  '334 VXNlcm5hbWU6\r\n', // AUTH LOGIN
+  '334 UGFzc3dvcmQ6\r\n', // username
+  '235 OK\r\n', // password
+  '250 OK\r\n', // MAIL FROM
+  '250 OK\r\n', // RCPT TO
+  '354 End data\r\n', // DATA
+  '250 OK queued\r\n',
+  '221 Bye\r\n',
+];
+
+test('sendSmtp EHLO with no AUTH line: falls back to AUTH LOGIN', async () => {
+  const fake = await startFakeSmtp(NO_AUTH_REPLIES);
+  try {
+    await send.sendSmtp({
+      host: '127.0.0.1', port: fake.port, secure: false, starttls: false,
+      user: 'AKIDEXAMPLE', pass: 'secret',
+      from: send.FROM_ADDRESS, to: 'a@b.com', subject: 'Hi', text: 'hi',
+    });
+    const userB64 = Buffer.from('AKIDEXAMPLE', 'utf8').toString('base64');
+    const passB64 = Buffer.from('secret', 'utf8').toString('base64');
+    assert.ok(fake.received.includes('AUTH LOGIN'));
+    assert.ok(fake.received.includes(userB64));
+    assert.ok(fake.received.includes(passB64));
+    assert.equal(fake.received.some((l) => /^AUTH PLAIN/.test(l)), false, 'PLAIN must not be sent');
+  } finally { fake.server.close(); }
+});
+
 test('sendSmtp dot-stuffs a body line starting with a dot', async () => {
   const fake = await startFakeSmtp(PLAIN_REPLIES);
   try {

@@ -60,6 +60,19 @@ function buildMessage({ from, to, replyTo, subject, text, html }) {
   ].join('\r\n');
 }
 
+// Does the EHLO reply advertise this AUTH mechanism?
+// The line looks like "250-AUTH PLAIN LOGIN" (or "250 AUTH PLAIN LOGIN").
+// Oracle Email Delivery only supports AUTH PLAIN: sending AUTH LOGIN
+// gets "504 The requested authentication mechanism is not supported".
+// SES advertises PLAIN too, so it moves to PLAIN as well — same result.
+function authAdvertised(ehlo, mechanism) {
+  return ehlo.lines.some((line) => {
+    const m = line.match(/^250[ -]AUTH\s+(.+)$/i);
+    if (!m) return false;
+    return m[1].trim().split(/\s+/).some((s) => s.toUpperCase() === mechanism.toUpperCase());
+  });
+}
+
 // One SMTP conversation, strictly one command at a time.
 class SmtpClient {
   constructor(socket) {
@@ -155,14 +168,22 @@ async function sendSmtp({ host, port, secure, user, pass, from, to, subject, tex
   try {
     const greeting = await client.readResponse();
     if (greeting.code !== 220) throw new Error(`smtp greeting failed: ${greeting.lines.join(' ')}`);
-    const ehlo = await client.cmd('EHLO shop-worker', 250);
+    // The EHLO after STARTTLS is the one that advertises AUTH (a server
+    // only lists AUTH on the encrypted connection), so keep its reply.
+    let ehlo = await client.cmd('EHLO shop-worker', 250);
     if (!secure && starttls && ehlo.lines.join('\n').includes('STARTTLS')) {
-      await client.starttls(host);
+      ehlo = await client.starttls(host);
     }
     if (user && pass) {
-      await client.cmd('AUTH LOGIN', 334);
-      await client.cmd(Buffer.from(user, 'utf8').toString('base64'), 334);
-      await client.cmd(Buffer.from(pass, 'utf8').toString('base64'), 235);
+      if (authAdvertised(ehlo, 'PLAIN')) {
+        // AUTH PLAIN: one line, base64 of NUL + user + NUL + pass.
+        const blob = Buffer.from(`\0${user}\0${pass}`, 'utf8').toString('base64');
+        await client.cmd(`AUTH PLAIN ${blob}`, 235);
+      } else {
+        await client.cmd('AUTH LOGIN', 334);
+        await client.cmd(Buffer.from(user, 'utf8').toString('base64'), 334);
+        await client.cmd(Buffer.from(pass, 'utf8').toString('base64'), 235);
+      }
     }
     await client.cmd(`MAIL FROM:<${from}>`, 250);
     await client.cmd(`RCPT TO:<${to}>`, 250);
