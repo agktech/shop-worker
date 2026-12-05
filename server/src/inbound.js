@@ -5,6 +5,16 @@
 // Rules: unknown address → drop + log, still 200 (never reveal).
 // Confirmation mail → save the code on the shop's row (and mark the row
 // processed at once: the code is not an order, Gemini must never see it).
+// Gmail forwarding check (5 Dec 2026): the Worker also sends forwarding
+// evidence (envelope sender, Return-Path, X-Forwarded-For, first
+// Received line, Authentication-Results). The mail is genuine when the
+// envelope sender is the shop's signup email (plain, Gmail dot/plus
+// variants, or SRS form). Mode FORWARDING_CHECK_MODE: 'log' (default)
+// stores + logs the verdict but accepts the mail; 'enforce' drops
+// non-exempt mail that does not match — before storing, so it never
+// reaches the order book, the summary, or lastMailAt (which reads
+// MAX(received_at) of stored rows). Exempt, always accepted: Gmail's
+// forwarding-confirmation mail and our own test-connection mail.
 // Never throws on bad input — bad mail is dropped, not crashed on.
 const crypto = require('node:crypto');
 const config = require('./config');
@@ -26,7 +36,7 @@ async function processInbound(db, body) {
     const to = forwarding.extractShopAddress([body && body.to]);
     if (!to) return { ok: true, dropped: true, reason: 'no shop address' };
     const { rows } = await db.query(
-      `SELECT id FROM customers WHERE forwarding_address=$1`,
+      `SELECT id, email FROM customers WHERE forwarding_address=$1`,
       [to],
     );
     const customer = rows[0];
@@ -38,23 +48,67 @@ async function processInbound(db, body) {
     const from = String((body && body.from) || '');
     const subject = String((body && body.subject) || '');
     const text = String((body && body.text) || '');
-    const isConf = forwarding.isConfirmationMail(from, subject);
-    const code = isConf ? forwarding.extractConfirmationCode(text) : null;
+    // The From: header (the customer on a forwarded order) — sent by the
+    // Worker as headerFrom. `from` above is the ENVELOPE sender
+    // (message.from), which is what the forwarding check uses.
+    const headerFrom = String((body && body.headerFrom) || '');
+    // Forwarding evidence: the Worker sends these fields; an older Worker
+    // sends none, so the envelope sender falls back to `from` (the Worker
+    // already sets it to the envelope sender, message.from).
+    const evidence = {
+      envelopeFrom: String((body && body.envelopeFrom) || from || ''),
+      returnPath: String((body && body.returnPath) || ''),
+      xForwardedFor: String((body && body.xForwardedFor) || ''),
+      xForwardedTo: String((body && body.xForwardedTo) || ''),
+      receivedFirst: String((body && body.receivedFirst) || ''),
+      authResults: String((body && body.authResults) || ''),
+    };
+    // Exemptions — mail that must always be accepted even though it did
+    // not come through the shop's Gmail:
+    // (1) Gmail's forwarding-confirmation mail (from Google, not the shop).
+    // (2) Our own test-connection mail (from no-reply.orders@agktechhub.com).
+    // The test mail is matched on the From: header too, in case the
+    // sending relay rewrites the envelope sender.
+    const isConf = forwarding.isConfirmationMail(from, subject)
+      || (headerFrom && forwarding.isConfirmationMail(headerFrom, subject));
+    const headerFromAddr = forwarding.extractEmail(headerFrom);
+    const isOwnMail = from.toLowerCase() === config.fromAddress.toLowerCase()
+      || (headerFromAddr && headerFromAddr === config.fromAddress.toLowerCase());
+    const exempt = isConf || isOwnMail;
+    const mode = config.forwardingCheckMode === 'enforce' ? 'enforce' : 'log';
+    const check = exempt
+      ? { verdict: 'exempt', matchedBy: null, reason: isConf ? 'gmail confirmation mail' : 'own test mail' }
+      : forwarding.checkForwardingEvidence(evidence, customer.email);
+    // Log the verdict with the address only, never mail content.
+    console.log(`[inbound] forwarding check ${check.verdict} for ${to} mode=${mode}${check.matchedBy ? ` via ${check.matchedBy}` : ''} (${check.reason})`);
+    if (!exempt && mode === 'enforce' && check.verdict !== 'match') {
+      // Dropped before storing: nothing reaches the order book, the
+      // summary, or lastMailAt.
+      return { ok: true, dropped: true, reason: 'forwarding check failed', forwardingVerdict: check.verdict };
+    }
+    const isConfirmation = isConf;
+    const code = isConfirmation ? forwarding.extractConfirmationCode(text) : null;
     const receivedAt = body && body.date ? new Date(body.date) : new Date();
     const when = Number.isNaN(receivedAt.getTime()) ? new Date() : receivedAt;
+    // Evidence columns are appended last (params 8..13) so the earlier
+    // param positions stay exactly as they were.
     await db.query(
-      `INSERT INTO incoming_messages (customer_id, from_addr, subject, body_text, received_at, gmail_message_id, processed, is_confirmation)
-       VALUES ($1,$2,$3,$4,$5,NULL,$6,$7)`,
-      [customer.id, from.slice(0, 500), subject.slice(0, 500), text.slice(0, 20000), when, isConf, isConf],
+      `INSERT INTO incoming_messages (customer_id, from_addr, subject, body_text, received_at, gmail_message_id, processed, is_confirmation,
+         envelope_from, return_path, x_forwarded_for, received_first, auth_results, fwd_verdict)
+       VALUES ($1,$2,$3,$4,$5,NULL,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [customer.id, from.slice(0, 500), subject.slice(0, 500), text.slice(0, 20000), when, isConfirmation, isConfirmation,
+       evidence.envelopeFrom.slice(0, 500), evidence.returnPath.slice(0, 500),
+       evidence.xForwardedFor.slice(0, 500), evidence.receivedFirst.slice(0, 1000),
+       evidence.authResults.slice(0, 1000), check.verdict],
     );
-    if (isConf && code) {
+    if (isConfirmation && code) {
       await db.query(
         `UPDATE customers SET forwarding_code=$1, forwarding_verified_at=now() WHERE id=$2`,
         [code, customer.id],
       );
-      return { ok: true, confirmation: true, codeSaved: true };
+      return { ok: true, confirmation: true, codeSaved: true, forwardingVerdict: check.verdict };
     }
-    return { ok: true, confirmation: isConf, codeSaved: false };
+    return { ok: true, confirmation: isConfirmation, codeSaved: false, forwardingVerdict: check.verdict };
   } catch (e) {
     console.error('[inbound] failed', e.message);
     return { ok: false, dropped: true };

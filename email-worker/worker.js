@@ -7,6 +7,14 @@
 // turns it into a summary. Nothing here needs a mailbox — the address is
 // a routing address only.
 //
+// Forwarding evidence (5 Dec 2026): the POST also carries the envelope
+// sender (message.from — the SMTP MAIL FROM, NOT the From: header),
+// the From: header, Return-Path, X-Forwarded-For, X-Forwarded-To, the
+// first Received header line, and Cloudflare's Authentication-Results
+// header. The API uses them for the Gmail forwarding check: a forwarded
+// order's envelope sender is the shop's Gmail (the customer is in the
+// From: header). The full raw mail is never sent.
+//
 // Setup (all in the Cloudflare dashboard, NOT in wrangler.toml):
 //   1. Workers & Pages → Create → this file as a new Worker.
 //   2. Settings → Variables: API_URL (e.g. https://shopworker-api.agktechhub.com),
@@ -32,6 +40,10 @@ export default {
       return;
     }
     const text = await plainText(message.raw);
+    // Forwarding evidence for the API's Gmail check (see header comment).
+    // message.from is the envelope sender (MAIL FROM), not the From:
+    // header. headers.get returns the first value when a header repeats
+    // (Received) — that is the topmost hop, into Cloudflare.
     const res = await fetch(`${env.API_URL}/api/inbound`, {
       method: 'POST',
       headers: {
@@ -44,6 +56,13 @@ export default {
         subject: message.headers.get('subject') || '',
         date: message.headers.get('date') || '',
         text,
+        envelopeFrom: message.from,
+        headerFrom: message.headers.get('from') || '',
+        returnPath: message.headers.get('return-path') || '',
+        xForwardedFor: message.headers.get('x-forwarded-for') || '',
+        xForwardedTo: message.headers.get('x-forwarded-to') || '',
+        receivedFirst: message.headers.get('received') || '',
+        authResults: message.headers.get('authentication-results') || '',
       }),
     });
     if (!res.ok) throw new Error(`inbound API ${res.status}`);

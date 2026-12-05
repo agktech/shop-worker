@@ -48,6 +48,12 @@ const config = {
   oedSmtpPass: env('OED_SMTP_PASSWORD', ''),
   forwardingDomain: 'orders.agktechhub.com',
   fromAddress: 'no-reply.orders@agktechhub.com',
+  // Gmail forwarding check (5 Dec 2026): 'log' (default) = store the
+  // verdict + log it but accept the mail; 'enforce' = drop non-exempt
+  // mail whose forwarding evidence does not match the shop's signup
+  // email. Stay in 'log' until real Gmail-forwarded mail proves the
+  // match — only then switch to 'enforce'. Any other value = 'log'.
+  forwardingCheckMode: env('FORWARDING_CHECK_MODE', 'log'),
   geminiModel: 'gemini-3-flash-preview', // gemini-2.5-flash returns 404, do not use
   // Google sign-in ONLY (decided 2 Dec 2026): the app asks Google for
   // the customer's name and email, nothing else. No Gmail read, no

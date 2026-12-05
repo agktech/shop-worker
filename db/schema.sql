@@ -116,6 +116,15 @@ CREATE TABLE IF NOT EXISTS incoming_messages (
   gmail_message_id TEXT,               -- NULL for forwarded mail (no Gmail id)
   processed        BOOLEAN NOT NULL DEFAULT FALSE,
   is_confirmation  BOOLEAN NOT NULL DEFAULT FALSE,
+  -- Gmail forwarding check (5 Dec 2026): evidence as sent by the
+  -- Cloudflare Worker. from_addr is the envelope sender (MAIL FROM).
+  -- fwd_verdict: match | mismatch | missing | exempt.
+  envelope_from    TEXT,
+  return_path      TEXT,
+  x_forwarded_for  TEXT,               -- original sender (customer), NOT the forwarder
+  received_first   TEXT,               -- first Received header line (hop into Cloudflare)
+  auth_results     TEXT,               -- Cloudflare Authentication-Results header
+  fwd_verdict      TEXT,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_incoming_customer_unprocessed ON incoming_messages (customer_id, processed, received_at);

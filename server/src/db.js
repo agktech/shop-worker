@@ -47,6 +47,14 @@ async function migrate() {
   await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS forwarding_code TEXT`).catch(() => {});
   await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS forwarding_verified_at TIMESTAMPTZ`).catch(() => {});
   await p.query(`UPDATE customers SET intake_mode='google' WHERE gmail_connected AND forwarding_address IS NULL`).catch(() => {});
+  // Gmail forwarding-check columns (added 5 Dec 2026): the live table
+  // predates them, so add them here too (same pattern as above).
+  await p.query(`ALTER TABLE incoming_messages ADD COLUMN IF NOT EXISTS envelope_from TEXT`).catch(() => {});
+  await p.query(`ALTER TABLE incoming_messages ADD COLUMN IF NOT EXISTS return_path TEXT`).catch(() => {});
+  await p.query(`ALTER TABLE incoming_messages ADD COLUMN IF NOT EXISTS x_forwarded_for TEXT`).catch(() => {});
+  await p.query(`ALTER TABLE incoming_messages ADD COLUMN IF NOT EXISTS received_first TEXT`).catch(() => {});
+  await p.query(`ALTER TABLE incoming_messages ADD COLUMN IF NOT EXISTS auth_results TEXT`).catch(() => {});
+  await p.query(`ALTER TABLE incoming_messages ADD COLUMN IF NOT EXISTS fwd_verdict TEXT`).catch(() => {});
   for (const [id, name, price, perMonth, trialCap, minutes, wa] of PLANS) {
     await p.query(
       `INSERT INTO plans (id, name, price_cents, summaries_per_month, trial_cap, check_minutes, whatsapp)
