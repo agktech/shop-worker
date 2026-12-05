@@ -70,6 +70,50 @@ test('extractConfirmationCode finds the code near the word code', () => {
   assert.equal(forwarding.extractConfirmationCode(''), null);
 });
 
+// A realistic Gmail forwarding-confirmation body, as it arrives from the
+// Cloudflare Worker (plain text). Gmail writes NO code — only a link.
+// The "learn more" link carries the Google support-article number
+// answer=184973, which the old extractor wrongly returned as the code.
+const GMAIL_CONFIRM_BODY = [
+  'asifgkazi@gmail.com has requested to automatically forward mail to your email address shop-2b5kn0uzj7@orders.agktechhub.com.',
+  '',
+  'To confirm this request, please click the link below:',
+  'https://mail.google.com/mail/vf-%5BAbC123dEf456GhI789jKl012MnO345PqR678StU901VwX234YzA567BcD890EfG123%5D-eiEb0E-otQJdS8B9sPqI_RxP-vw',
+  '',
+  'If you do not want to forward mail, click the link below to cancel this request:',
+  'https://mail.google.com/mail/uf-AbC123dEf456CancelToken789',
+  '',
+  'To learn more about mail forwarding, go to http://support.google.com/mail/bin/answer.py?answer=184973',
+].join('\n');
+
+const GMAIL_CONFIRM_LINK = 'https://mail.google.com/mail/vf-%5BAbC123dEf456GhI789jKl012MnO345PqR678StU901VwX234YzA567BcD890EfG123%5D-eiEb0E-otQJdS8B9sPqI_RxP-vw';
+
+test('extractVerificationLink finds the Gmail vf- confirm link', () => {
+  assert.equal(forwarding.extractVerificationLink(GMAIL_CONFIRM_BODY), GMAIL_CONFIRM_LINK);
+  assert.equal(forwarding.extractVerificationLink('Hello, no link here.'), null);
+  assert.equal(forwarding.extractVerificationLink(''), null);
+});
+
+test('extractVerificationLink never picks the uf- cancel link', () => {
+  assert.equal(
+    forwarding.extractVerificationLink('If you do not want this, cancel here: https://mail.google.com/mail/uf-AbC123dEf456CancelToken789'),
+    null,
+  );
+});
+
+test('extractConfirmationCode never returns the support-article number from a Gmail confirmation mail', () => {
+  // The old extractor returned '184973' here — the Google support
+  // article ID in the "learn more" link, not a code. The mail has no code.
+  assert.equal(forwarding.extractConfirmationCode(GMAIL_CONFIRM_BODY), null);
+});
+
+test('extractConfirmationCode still finds a real code written in words', () => {
+  assert.equal(
+    forwarding.extractConfirmationCode('Your confirmation code is 483920. Learn more: http://support.google.com/mail/bin/answer.py?answer=184973'),
+    '483920',
+  );
+});
+
 test('forwardingStatus: no mail yet is waiting, not stale', () => {
   const s = forwarding.forwardingStatus(null);
   assert.equal(s.hasMail, false);

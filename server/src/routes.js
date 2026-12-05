@@ -76,6 +76,7 @@ function publicCustomer(c) {
     intakeMode: c.intake_mode || 'google',
     forwardingAddress: c.forwarding_address || null,
     forwardingCode: c.forwarding_code || null,
+    forwardingVerifyLink: c.forwarding_verify_link || null,
     forwardingVerifiedAt: c.forwarding_verified_at || null,
   };
 }
@@ -267,6 +268,14 @@ async function handle(req, res) {
         [customer.id],
       );
       const sheet = sheetRow.rows[0] || {};
+      // Newest forwarding-confirmation mail, for the verification card:
+      // the shop taps it to see the Google verification link.
+      const verifyRow = await db.query(
+        `SELECT from_addr, subject, received_at FROM incoming_messages
+           WHERE customer_id=$1 AND is_confirmation ORDER BY received_at DESC LIMIT 1`,
+        [customer.id],
+      );
+      const verifyMail = verifyRow.rows[0] || null;
       const sheets = require('./sheets');
       return json(res, 200, {
         customer: publicCustomer(customer),
@@ -274,12 +283,17 @@ async function handle(req, res) {
         latestSummary: latest.rows[0] || null,
         lastSummaryTokens: lastSummary.rows[0]?.tokens_used || 0,
         orders: orders.rows,
-        // Forwarding way: address, Gmail code, last mail + stale warning,
-        // and whether summaries are stopped for want of the shop's own key.
+        // Forwarding way: address, Gmail code, verification link + the
+        // confirmation mail it came in, last mail + stale warning, and
+        // whether summaries are stopped for want of the shop's own key.
         forwarding: {
           address: customer.forwarding_address || null,
           code: customer.forwarding_code || null,
           verifiedAt: customer.forwarding_verified_at || null,
+          verifyLink: customer.forwarding_verify_link || null,
+          verificationMail: verifyMail
+            ? { from: verifyMail.from_addr, subject: verifyMail.subject, receivedAt: verifyMail.received_at }
+            : null,
           lastMailAt: fwd.lastMailAt,
           hasMail: fwd.hasMail,
           stale: fwd.stale,
@@ -385,6 +399,7 @@ async function handle(req, res) {
       if (body.resetForwardingAddress === true) {
         set('forwarding_address', forwarding.generateAddress());
         set('forwarding_code', null);
+        set('forwarding_verify_link', null);
         set('forwarding_verified_at', null);
       }
       // Timer: any whole minutes from the plan minimum (Regular/Trial 30, Plus 15)
@@ -436,7 +451,7 @@ async function handle(req, res) {
     if (path === '/api/forwarding/reset-address' && req.method === 'POST') {
       const address = forwarding.generateAddress();
       await db.query(
-        `UPDATE customers SET forwarding_address=$1, forwarding_code=NULL, forwarding_verified_at=NULL, updated_at=now() WHERE id=$2`,
+        `UPDATE customers SET forwarding_address=$1, forwarding_code=NULL, forwarding_verify_link=NULL, forwarding_verified_at=NULL, updated_at=now() WHERE id=$2`,
         [address, customer.id],
       );
       return json(res, 200, { ok: true, forwardingAddress: address });

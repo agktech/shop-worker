@@ -46,8 +46,9 @@ CREATE TABLE IF NOT EXISTS customers (
   -- forwards mail to their own address below. New signups are 'forwarding'.
   intake_mode           TEXT NOT NULL DEFAULT 'forwarding',  -- google | forwarding
   forwarding_address    TEXT UNIQUE,       -- shop-<10 random chars>@orders.agktechhub.com
-  forwarding_code       TEXT,              -- Gmail forwarding confirmation code
-  forwarding_verified_at TIMESTAMPTZ,      -- when the code last arrived
+  forwarding_code       TEXT,              -- confirmation code (non-Gmail providers; Gmail sends none)
+  forwarding_verify_link TEXT,             -- Gmail forwarding verification link (vf- URL from the confirmation mail)
+  forwarding_verified_at TIMESTAMPTZ,      -- when the verification mail (link or code) last arrived
   sheets_spreadsheet_id TEXT,              -- Google Sheets order book (sheets.js)
   sheets_last_sync_at   TIMESTAMPTZ,
   sheets_last_error     TEXT,

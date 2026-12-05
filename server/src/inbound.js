@@ -3,8 +3,9 @@
 // with a shared-secret header. This module does the work; routes.js does
 // the secret check and the HTTP part.
 // Rules: unknown address → drop + log, still 200 (never reveal).
-// Confirmation mail → save the code on the shop's row (and mark the row
-// processed at once: the code is not an order, Gemini must never see it).
+// Confirmation mail → save the verification link (Gmail) or the code
+// (another provider) on the shop's row (and mark the row processed at
+// once: the confirmation is not an order, Gemini must never see it).
 // Gmail forwarding check (5 Dec 2026): the Worker also sends forwarding
 // evidence (envelope sender, Return-Path, X-Forwarded-For, first
 // Received line, Authentication-Results). The mail is genuine when the
@@ -87,7 +88,11 @@ async function processInbound(db, body) {
       return { ok: true, dropped: true, reason: 'forwarding check failed', forwardingVerdict: check.verdict };
     }
     const isConfirmation = isConf;
+    // Gmail's confirmation mail carries a verification LINK and no code;
+    // another provider's mail may carry a code instead. Save whichever
+    // the mail actually has — never a number guessed from a link.
     const code = isConfirmation ? forwarding.extractConfirmationCode(text) : null;
+    const verifyLink = isConfirmation ? forwarding.extractVerificationLink(text) : null;
     const receivedAt = body && body.date ? new Date(body.date) : new Date();
     const when = Number.isNaN(receivedAt.getTime()) ? new Date() : receivedAt;
     // Evidence columns are appended last (params 8..13) so the earlier
@@ -101,12 +106,17 @@ async function processInbound(db, body) {
        evidence.xForwardedFor.slice(0, 500), evidence.receivedFirst.slice(0, 1000),
        evidence.authResults.slice(0, 1000), check.verdict],
     );
-    if (isConfirmation && code) {
+    if (isConfirmation && (code || verifyLink)) {
+      // The newest confirmation mail is the truth for both fields: a
+      // Gmail mail saves the link and clears any older code (the old
+      // '184973' was never a code — it was the support-article number),
+      // a provider mail with a code saves the code and clears any older
+      // link. A newer confirmation replaces the older link/code.
       await db.query(
-        `UPDATE customers SET forwarding_code=$1, forwarding_verified_at=now() WHERE id=$2`,
-        [code, customer.id],
+        `UPDATE customers SET forwarding_code=$1, forwarding_verify_link=$2, forwarding_verified_at=now() WHERE id=$3`,
+        [code, verifyLink ? verifyLink.slice(0, 2000) : null, customer.id],
       );
-      return { ok: true, confirmation: true, codeSaved: true, forwardingVerdict: check.verdict };
+      return { ok: true, confirmation: true, codeSaved: Boolean(code), forwardingVerdict: check.verdict };
     }
     return { ok: true, confirmation: isConfirmation, codeSaved: false, forwardingVerdict: check.verdict };
   } catch (e) {

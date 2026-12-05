@@ -78,6 +78,57 @@ test('confirmation mail: code is saved on the customer and the row is processed 
   assert.equal(ins.params[6], true);
 });
 
+// A realistic Gmail forwarding-confirmation body (plain text, as posted
+// by the Cloudflare Worker). Same body as forwarding.test.js — the test
+// files run independently.
+const GMAIL_CONFIRM_BODY = [
+  'asifgkazi@gmail.com has requested to automatically forward mail to your email address shop-2b5kn0uzj7@orders.agktechhub.com.',
+  '',
+  'To confirm this request, please click the link below:',
+  'https://mail.google.com/mail/vf-%5BAbC123dEf456GhI789jKl012MnO345PqR678StU901VwX234YzA567BcD890EfG123%5D-eiEb0E-otQJdS8B9sPqI_RxP-vw',
+  '',
+  'If you do not want to forward mail, click the link below to cancel this request:',
+  'https://mail.google.com/mail/uf-AbC123dEf456CancelToken789',
+  '',
+  'To learn more about mail forwarding, go to http://support.google.com/mail/bin/answer.py?answer=184973',
+].join('\n');
+
+const GMAIL_CONFIRM_LINK = 'https://mail.google.com/mail/vf-%5BAbC123dEf456GhI789jKl012MnO345PqR678StU901VwX234YzA567BcD890EfG123%5D-eiEb0E-otQJdS8B9sPqI_RxP-vw';
+
+test('confirmation mail (Gmail): verification link is saved, no bogus code', async () => {
+  // Gmail's confirmation mail has a vf- link and NO code. The old code
+  // saved '184973' here — the support-article number in the "learn more"
+  // link. The dashboard must show the link, never that number.
+  const db = makeDb('shop-aaa111bbb2@orders.agktechhub.com');
+  const out = await inbound.processInbound(db, {
+    to: 'shop-aaa111bbb2@orders.agktechhub.com',
+    from: 'forwarding-noreply@google.com', subject: 'Gmail Forwarding Confirmation',
+    date: '', text: GMAIL_CONFIRM_BODY,
+  });
+  assert.deepEqual(out, { ok: true, confirmation: true, codeSaved: false, forwardingVerdict: 'exempt' });
+  const upd = db.calls.find((c) => /UPDATE customers SET forwarding_code/.test(c.sql));
+  assert.ok(upd, 'customer row updated from the confirmation mail');
+  assert.equal(upd.params[0], null, 'no code saved — the mail has no code, and any older bogus code is cleared');
+  assert.equal(upd.params[1], GMAIL_CONFIRM_LINK, 'verification link saved on the customer row');
+  const ins = db.calls.find((c) => /INSERT INTO incoming_messages/.test(c.sql));
+  assert.equal(ins.params[5], true, 'confirmation mail is processed at once, never fed to Gemini');
+  assert.equal(ins.params[6], true);
+});
+
+test('confirmation mail with a real code and a link saves both', async () => {
+  const db = makeDb('shop-aaa111bbb2@orders.agktechhub.com');
+  const out = await inbound.processInbound(db, {
+    to: 'shop-aaa111bbb2@orders.agktechhub.com',
+    from: 'forwarding-noreply@google.com', subject: 'Gmail Forwarding Confirmation',
+    date: '', text: 'Your confirmation code is 483920. Or click here: https://mail.google.com/mail/vf-TestLinkToken456',
+  });
+  assert.deepEqual(out, { ok: true, confirmation: true, codeSaved: true, forwardingVerdict: 'exempt' });
+  const upd = db.calls.find((c) => /UPDATE customers SET forwarding_code/.test(c.sql));
+  assert.ok(upd, 'code and link saved in one update');
+  assert.equal(upd.params[0], '483920');
+  assert.equal(upd.params[1], 'https://mail.google.com/mail/vf-TestLinkToken456');
+});
+
 test('bad input never throws: null, empty object, no to field', async () => {
   const db = makeDb('shop-aaa111bbb2@orders.agktechhub.com');
   const dropped = { ok: true, dropped: true, reason: 'no shop address' };

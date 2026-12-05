@@ -43,25 +43,41 @@ function extractShopAddress(headerValues) {
 const CONFIRM_FROM = 'forwarding-noreply@google.com';
 
 // The Gmail forwarding-confirmation mail: from forwarding-noreply@google.com,
-// subject "Gmail Forwarding Confirmation". The link in it cannot be used
-// (it sits in our mailbox, not the shop's) — the code is the way.
+// subject "Gmail Forwarding Confirmation". Gmail verifies by the LINK in
+// it, not by a code — the mail has no code at all. Other providers'
+// confirmation mails may carry a code instead; that is what
+// extractConfirmationCode is for.
 function isConfirmationMail(from, subject) {
   const f = String(from || '').toLowerCase();
   const s = String(subject || '').toLowerCase();
   return f.includes(CONFIRM_FROM) || s.includes('gmail forwarding confirmation');
 }
 
-// Pull the confirmation code out of the email text. Gmail writes it as
-// "enter this code: 12345678" — an 8-digit number. Fall back to the first
-// 6–10 digit run. Returns the code string, or null.
-function extractConfirmationCode(text) {
+// The verification link in a Gmail forwarding-confirmation mail:
+// https://mail.google.com/mail/vf-[...]-... The uf- link in the same
+// mail CANCELS the request — never that one. Gmail's confirmation mail
+// has no code at all, so this link — not a code — is how a Gmail shop
+// verifies. Returns the link, or null.
+function extractVerificationLink(text) {
   const t = String(text || '');
-  const near = t.match(/code[^0-9]{0,30}?(\d{6,10})/i);
-  if (near) return near[1];
-  const eight = t.match(/\b(\d{8})\b/);
-  if (eight) return eight[1];
-  const any = t.match(/\b(\d{6,10})\b/);
-  return any ? any[1] : null;
+  const m = t.match(/https?:\/\/mail\.google\.com\/mail\/vf-[^\s<>"']+/i);
+  if (!m) return null;
+  // A trailing full stop or bracket is sentence punctuation, not the link.
+  return m[0].replace(/[.,;:!?)]+$/, '');
+}
+
+// Pull a confirmation code out of an email — but ONLY when the mail
+// actually writes a code in words ("confirmation code is 123456").
+// Gmail's forwarding-confirmation mail has NO code (only a link), and
+// its "learn more" link carries the Google support-article number
+// (answer=184973) — that number is not a code and must never be
+// returned. URLs are stripped before matching so no number inside a
+// link can ever be picked up. Returns the code string, or null.
+function extractConfirmationCode(text) {
+  const t = String(text || '').replace(/https?:\/\/\S+/gi, ' ');
+  const m = t.match(/(?:confirmation|verification)\s+code[^0-9]{0,40}?(\d{6,10})/i)
+    || t.match(/\benter (?:this |the )?code[^0-9]{0,40}?(\d{6,10})/i);
+  return m ? m[1] : null;
 }
 
 // Forwarding status from the last inbound mail time.
@@ -196,6 +212,7 @@ module.exports = {
   extractShopAddress,
   isConfirmationMail,
   extractConfirmationCode,
+  extractVerificationLink,
   forwardingStatus,
   extractEmail,
   normalizeForwarderAddress,

@@ -45,6 +45,7 @@ async function migrate() {
   await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS intake_mode TEXT NOT NULL DEFAULT 'forwarding'`).catch(() => {});
   await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS forwarding_address TEXT UNIQUE`).catch(() => {});
   await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS forwarding_code TEXT`).catch(() => {});
+  await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS forwarding_verify_link TEXT`).catch(() => {});
   await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS forwarding_verified_at TIMESTAMPTZ`).catch(() => {});
   await p.query(`UPDATE customers SET intake_mode='google' WHERE gmail_connected AND forwarding_address IS NULL`).catch(() => {});
   // Gmail forwarding-check columns (added 5 Dec 2026): the live table

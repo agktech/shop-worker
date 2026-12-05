@@ -163,10 +163,17 @@
         </div>
         <ol class="fwd-steps">
           <li>In your Gmail: Settings → Forwarding → add the address above.</li>
-          <li>Google sends a code to that address — it shows below. Type the code in Gmail once.</li>
+          <li>Google sends a verification email to that address — it shows below. Tap the link in it to verify.</li>
           <li>Forward all mail, or make a filter for order emails only. Done — orders arrive by themselves.</li>
         </ol>
-        <div class="code-box" id="fwd-code-box" style="display:none;">Your Gmail code: <b id="fwd-code"></b><br><span style="font-size:13px;">Type it in Gmail → Settings → Forwarding. If the code runs out, tap re-send in Gmail and a new one arrives here.</span></div>
+        <div class="code-box" id="fwd-code-box" style="display:none;">Your verification code: <b id="fwd-code"></b><br><span style="font-size:13px;">Some providers send a code instead of a link — type it in your mail settings once. If it runs out, tap re-send and a new one arrives here.</span></div>
+        <div class="code-box" id="fwd-verify-box" style="display:none;">
+          <b style="font-size:15px;">Verification email received from Google</b><br>
+          <span style="font-size:13px;">From: <span id="fwd-verify-from"></span><br>Subject: <span id="fwd-verify-subject"></span><br>Received: <span id="fwd-verify-date"></span></span>
+          <p style="margin:10px 0 0;"><button class="btn btn-ghost" id="fwd-verify-show" type="button">Show the link</button>
+          <a class="btn btn-teal" id="fwd-verify-btn" href="#" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block;">Tap here to verify in Gmail</a></p>
+          <p id="fwd-verify-link" style="display:none;font-size:12px;word-break:break-all;margin:10px 0 0;"></p>
+        </div>
         <p class="note" id="fwd-status" style="margin-top:12px;">…</p>
         <div class="actions">
           <button class="btn btn-ghost" id="fwd-copy-filter" type="button">Copy filter</button>
@@ -373,6 +380,21 @@
       var cb = S.el('fwd-code-box');
       if (fwd.code) { cb.style.display = 'block'; S.el('fwd-code').textContent = fwd.code; }
       else cb.style.display = 'none';
+      // Verification email from Google: show its card with the link.
+      // Gmail sends no code — the link is the only way to verify.
+      var vb = S.el('fwd-verify-box');
+      if (fwd.verifyLink) {
+        vb.style.display = 'block';
+        var vm = fwd.verificationMail || {};
+        S.el('fwd-verify-from').textContent = vm.from || 'forwarding-noreply@google.com';
+        S.el('fwd-verify-subject').textContent = vm.subject || 'Gmail Forwarding Confirmation';
+        S.el('fwd-verify-date').textContent = vm.receivedAt ? new Date(vm.receivedAt).toLocaleString() : '';
+        S.el('fwd-verify-btn').href = fwd.verifyLink;
+        var lp = S.el('fwd-verify-link');
+        lp.style.display = 'none';
+        lp.textContent = fwd.verifyLink;
+        S.el('fwd-verify-show').textContent = 'Show the link';
+      } else vb.style.display = 'none';
       renderFwdStatus(fwd);
     } else {
       fp.style.display = 'none';
@@ -631,6 +653,12 @@
   });
 
       // Forwarding way buttons.
+  S.el('fwd-verify-show').addEventListener('click', function () {
+    var lp = S.el('fwd-verify-link');
+    var show = lp.style.display === 'none';
+    lp.style.display = show ? 'block' : 'none';
+    this.textContent = show ? 'Hide the link' : 'Show the link';
+  });
   S.el('fwd-copy-addr').addEventListener('click', function () {
     copyText(S.el('fwd-address').value, S.el('fwd-note'), 'Address copied.');
   });
@@ -667,6 +695,7 @@
       var r = await S.api('/api/forwarding/reset-address', { method: 'POST' });
       S.el('fwd-address').value = r.forwardingAddress;
       S.el('fwd-code-box').style.display = 'none';
+      S.el('fwd-verify-box').style.display = 'none';
       S.el('fwd-note').textContent = 'New address made — update your Gmail forwarding to use it.';
       renderFwdStatus({ hasMail: false });
     } catch (e) { S.el('fwd-note').textContent = 'Could not make a new address: ' + e.message; }
