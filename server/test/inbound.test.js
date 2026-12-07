@@ -307,3 +307,45 @@ test('enforce mode: old Worker mail (no evidence fields) still checks via from',
     config.forwardingCheckMode = 'log';
   }
 });
+
+test('no shop address: mail is dropped AND the drop is logged, nothing stored', async () => {
+  // Regression test for 7 Dec 2026: Gmail forwarding leaves the shop
+  // owner's own address in Delivered-To, so the Worker used to POST
+  // to=asifgkazi@gmail.com — and this drop was silent (no log line),
+  // which is why #1004 vanished with no trace.
+  const db = makeDb('shop-aaa111bbb2@orders.agktechhub.com');
+  const lines = [];
+  const origLog = console.log;
+  console.log = (...a) => { lines.push(a.join(' ')); };
+  try {
+    const out = await inbound.processInbound(db, {
+      to: 'asifgkazi@gmail.com',
+      from: 'buyer@gmail.com', subject: 'New order#1004', date: '', text: '3x mug',
+      envelopeFrom: 'asifgkazi+caf_=shop-aaa111bbb2=orders.agktechhub.com@gmail.com',
+      headerFrom: 'buyer@gmail.com',
+      xForwardedTo: 'shop-aaa111bbb2@orders.agktechhub.com',
+    });
+    assert.deepEqual(out, { ok: true, dropped: true, reason: 'no shop address' });
+    assert.equal(db.calls.some((c) => /INSERT INTO incoming_messages/.test(c.sql)), false);
+  } finally {
+    console.log = origLog;
+  }
+  assert.ok(lines.some((l) => /no shop address/.test(l)), 'drop is logged, never silent');
+});
+
+test('boolean columns get real booleans, never "" (empty headerFrom + normal mail)', async () => {
+  // Regression test for 5 Dec 2026: isConf was "" (not false) when the
+  // first check was false and headerFrom was empty, and Postgres
+  // rejected "" for the boolean columns. assert.equal (loose) hid it
+  // because "" == false — so this test uses strictEqual.
+  const db = makeDb('shop-aaa111bbb2@orders.agktechhub.com');
+  await inbound.processInbound(db, {
+    to: 'shop-aaa111bbb2@orders.agktechhub.com',
+    from: 'buyer@gmail.com', subject: 'Order', date: '', text: '2x perfume',
+    headerFrom: '',
+  });
+  const ins = db.calls.find((c) => /INSERT INTO incoming_messages/.test(c.sql));
+  assert.ok(ins, 'insert ran');
+  assert.strictEqual(ins.params[5], false, 'processed is boolean false, not ""');
+  assert.strictEqual(ins.params[6], false, 'is_confirmation is boolean false, not ""');
+});

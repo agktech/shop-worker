@@ -262,6 +262,10 @@
           <span class="step-badge badge-red" id="badge-gmail">! Action Required</span>
         </div>
         <p class="step-done-line" id="done-gmail" style="display:none;"></p>
+        <div class="field" id="fwd-address-bar" style="display:none;"><label>Your forwarding address</label>
+          <div class="addr-row"><input id="fwd-address" type="text" readonly><button class="btn btn-ghost" id="fwd-copy-addr" type="button">Copy</button></div>
+          <p style="margin-top:8px;"><button class="btn btn-ghost" id="fwd-reset-btn" type="button">Reset forwarding address</button></p>
+        </div>
         <div class="step-body" id="body-gmail">
           <p class="step-hint" id="hint-gmail"></p>
 <div class="alert" id="gmail-alert" style="display:none;">
@@ -275,9 +279,6 @@
               <div id="forwarding-panel" style="display:none;">
         
         <p style="font-size:13px;color:#64748b;margin-top:4px;line-height:1.6;">Your customers' order emails come here — not to your Gmail. Forward them once, and the order book fills itself.</p>
-        <div class="field"><label>Your forwarding address</label>
-          <div class="addr-row"><input id="fwd-address" type="text" readonly><button class="btn btn-ghost" id="fwd-copy-addr" type="button">Copy</button></div>
-        </div>
         <p style="margin-top:14px;"><a class="btn btn-teal" id="fwd-connect-btn" href="https://mail.google.com/mail/u/0/#settings/fwdandpop" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block;">Open Gmail Forwarding Settings</a></p>
         <ol class="fwd-steps">
           <li>Add the address above in Gmail. Tap &ldquo;Open Gmail Forwarding Settings&rdquo; above &mdash; it opens the right page.</li>
@@ -296,7 +297,6 @@
         <div class="actions">
           <button class="btn btn-ghost" id="fwd-copy-filter" type="button">Copy filter</button>
           <button class="btn btn-teal" id="fwd-test-btn" type="button">Test connection</button>
-          <button class="btn btn-ghost" id="fwd-reset-btn" type="button">Reset forwarding address</button>
         </div>
         <p class="note" id="fwd-note"></p>
         <p style="font-size:12px;color:#64748b;margin-top:10px;line-height:1.6;">Summaries come from no-reply.orders@agktechhub.com — check your spam folder for that address and move it to your inbox, or the emails will keep landing in spam. Even then, your orders are always safe on this dashboard.</p>
@@ -483,8 +483,12 @@
     if (c.isOwner) { S.el('nav-admin').style.display = 'block'; S.el('mobile-nav-admin').style.display = 'block'; }
 
     // Forwarding way: show the Shop Worker address panel, hide the Gmail box.
+    // The address bar sits outside the collapsible step body, so the owner
+    // can always see and copy the connected address — even when the step
+    // is done and collapsed.
     var fwd = data.forwarding || {};
     var fp = S.el('forwarding-panel');
+    S.el('fwd-address-bar').style.display = c.intakeMode === 'forwarding' ? 'block' : 'none';
     if (c.intakeMode === 'forwarding') {
       fp.style.display = 'block';
       S.el('gmail-alert').style.display = 'none';
@@ -878,7 +882,7 @@
       if (c.gmailConnected) {
         var days = c.gmailDaysLeft;
         if (days === null || days > 2)
-          return { status: 'connected', done: 'Connected — Gmail is linked' + (days !== null ? ' · ' + days + ' days left' : '') + '.' };
+          return { status: 'connected', done: 'Gmail is linked' + (days !== null ? ' · ' + days + ' days left' : '') + '.' };
         return { status: 'pending', hint: 'Gmail expires in ' + days + ' day' + (days === 1 ? '' : 's') + ' — reconnect soon, or summaries will stop.' };
       }
       return { status: 'action', hint: 'Gmail is not connected — summaries will stop until you connect it.' };
@@ -891,7 +895,7 @@
       mailAfterConfirm = new Date(fwd.lastMailAt).getTime() > new Date(vm.receivedAt).getTime();
     var ordersFlowing = (data.orders || []).length > 0;
     if (fwd.verifiedAt && (ordersFlowing || mailAfterConfirm))
-      return { status: 'connected', done: 'Connected — mail arriving from your Gmail' + (fwd.lastMailAt ? ' · last mail ' + timeAgo(fwd.lastMailAt) : '') + '.' };
+      return { status: 'connected', done: 'Mail arriving from your Gmail' + (fwd.lastMailAt ? ' · last mail ' + timeAgo(fwd.lastMailAt) : '') + '.' };
     if (fwd.verifiedAt || fwd.verifyLink)
       return { status: 'pending', hint: 'Google sent the verification email — tap the link below to verify, then send a test order.' };
     return { status: 'action', hint: 'Forwarding is not set up yet — add the address above in Gmail.' };
@@ -903,7 +907,7 @@
     if (keyTestFailed)
       return { status: 'action', hint: 'Key does not work — check it and try again.' };
     if (u.monthTokens > 0 || keyTestOk)
-      return { status: 'connected', done: 'Connected — key works ✓ · ' + u.monthTokens.toLocaleString() + ' tokens used this month.' };
+      return { status: 'connected', done: 'Key works ✓ · ' + u.monthTokens.toLocaleString() + ' tokens used this month.' };
     return { status: 'pending', hint: 'Key saved — tap “Test my key” to check it works.' };
   }
   function ordersStep(data, gmailGreen, keyGreen) {

@@ -70,13 +70,21 @@ export default {
 };
 
 // The shop address: Delivered-To first (the real recipient after
-// forwarding), then X-Forwarded-To, then To.
+// forwarding), then X-Forwarded-To, then To — but ONLY a shop address
+// (shop-xxx@orders.agktechhub.com). Gmail forwarding keeps the shop
+// owner's own address in Delivered-To, so taking the first address in
+// that header would grab the owner's address and the API would drop
+// the mail as "no shop address". Non-shop addresses are skipped and
+// the next header is tried.
+const SHOP_ADDRESS_RE = /^shop-[a-z0-9]+@orders\.agktechhub\.com$/i;
 function pickAddress(headers) {
+  const emailRe = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
   for (const name of ['delivered-to', 'x-forwarded-to', 'to']) {
     const value = headers.get(name);
     if (!value) continue;
-    const match = value.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
-    if (match) return match[0].toLowerCase();
+    for (const match of value.matchAll(emailRe)) {
+      if (SHOP_ADDRESS_RE.test(match[0])) return match[0].toLowerCase();
+    }
   }
   return null;
 }

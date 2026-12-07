@@ -11,6 +11,7 @@ const worker = require('./worker');
 const limits = require('./limits');
 const forwarding = require('./forwarding');
 const inbound = require('./inbound');
+const diagnostics = require('./diagnostics');
 const send = require('./send');
 const { encrypt, decrypt, signSession, verifySession } = require('./crypto');
 
@@ -154,8 +155,20 @@ async function handle(req, res) {
         return json(res, 401, { error: 'unauthorized' });
       }
       const body = await readBody(req).catch(() => null);
-      if (!body || typeof body !== 'object') return json(res, 200, { ok: true, dropped: true });
+      if (!body || typeof body !== 'object') {
+        // Log it: this drop used to be silent, so a mail whose body
+        // the server could not read as JSON vanished with no trace.
+        const dropLine = '[inbound] dropped mail: body is not a JSON object';
+        console.log(dropLine);
+        diagnostics.record(dropLine);
+        diagnostics.bumpDrop('bad json body');
+        return json(res, 200, { ok: true, dropped: true });
+      }
       const result = await inbound.processInbound(db, body);
+      // A genuine processing failure (DB error, etc.) is not an
+      // intentional drop: answer 500 so the Worker throws and
+      // Cloudflare retries the mail instead of silently losing it.
+      if (result && result.ok === false) return json(res, 500, { error: 'inbound failed' });
       return json(res, 200, result);
     }
 
@@ -511,6 +524,14 @@ async function handle(req, res) {
           revenueCents: 0,
           needsAttention: [...attention.rows, ...fwdStale.rows],
         });
+      }
+
+      // Owner diagnostics: recent inbound log lines, drop counts and
+      // per-shop last mail, for the admin panel's Diagnostics section.
+      // Read-only. The owner copies it and pastes it to Muse when a
+      // mail goes missing — no mail bodies, secrets or keys in it.
+      if (path === '/api/admin/diagnostics' && req.method === 'GET') {
+        return json(res, 200, await diagnostics.getDiagnostics(db));
       }
 
       const block = path.match(/^\/api\/admin\/customers\/([0-9a-f-]{36})\/(block|unblock)$/);

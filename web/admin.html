@@ -51,6 +51,12 @@
   .btn-teal { background: #0d9488; color: #fff; font-size: 13px; padding: 9px 14px; border-radius: 9px; }
   .rev-row { display: flex; justify-content: space-between; font-size: 14px; padding: 9px 0; border-bottom: 1px solid #f1f5f9; }
   .rev-row:last-of-type { border-bottom: none; }
+  .diag-log { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 12px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.6; max-height: 220px; overflow-y: auto; white-space: pre-wrap; word-break: break-word; margin-top: 10px; }
+  .diag-meta { font-size: 13px; color: #475569; line-height: 1.8; }
+  .diag-meta b { color: #12233a; }
+  .btn-ghost { background: #fff; color: #0f766e; border-color: #99f6e4; }
+  .diag-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+  .diag-note { font-size: 12px; color: #0f766e; font-weight: 700; }
   .rev-row b { font-weight: 700; }
   .grid { display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; }
   footer { margin-top: 22px; font-size: 12px; color: #94a3b8; }
@@ -127,6 +133,31 @@
           <p class="sub" id="attention-body" style="line-height:1.7;">Nothing needs attention.</p>
         </section>
       </div>
+
+      <section class="card">
+        <h2>Diagnostics</h2>
+        <p class="sub">If a mail goes missing, copy this and paste it to Muse — it shows what the server saw, so the cause is found in minutes.</p>
+        <div class="diag-actions">
+          <button class="btn btn-teal" type="button" id="diag-copy">Copy diagnostics</button>
+          <button class="btn btn-ghost" type="button" id="diag-refresh">Refresh</button>
+          <span class="diag-note" id="diag-copied" style="display:none;">Copied ✓ — paste it to Muse.</span>
+        </div>
+        <p class="diag-meta" id="diag-meta" style="margin-top:12px;">Loading…</p>
+        <div id="diag-drops" style="margin-top:6px;"></div>
+        <div class="diag-log" id="diag-log">Loading…</div>
+        <div class="table-wrap" style="margin-top:12px;">
+          <table>
+            <thead><tr><th>Shop</th><th>Routing address</th><th>Last mail</th><th>Last check</th></tr></thead>
+            <tbody id="diag-shops"><tr><td colspan="4">Loading…</td></tr></tbody>
+          </table>
+        </div>
+        <div class="table-wrap" style="margin-top:12px;">
+          <table>
+            <thead><tr><th>Received</th><th>From</th><th>Subject</th><th>Check</th></tr></thead>
+            <tbody id="diag-mail"><tr><td colspan="4">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
 
       <footer>Shop Worker &middot; Owner dashboard &middot; Only the owner can open this page.</footer>
     </div>
@@ -220,9 +251,89 @@
       return '<div class="rev-row"><span>' + S.esc(k) + ' &times; ' + byPlanStats[k] + '</span><b>$' + (byPlanStats[k] * (price[k] || 0)) + '</b></div>';
     }).join('');
     rev.innerHTML = rows ? rows + '<div class="rev-row"><span>Total</span><b>$' + (stats.revenueCents / 100) + '</b></div>' : '<div class="rev-row"><span>No payments yet</span><b>$0</b></div>';
+
+    loadDiag();
+  }
+
+  var diagData = null;
+
+  function fmtTime(v) {
+    if (!v) return '—';
+    var d = new Date(v);
+    return isNaN(d) ? '—' : d.toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function fmtUptime(sec) {
+    if (sec === null || sec === undefined) return '—';
+    if (sec < 60) return sec + ' sec';
+    if (sec < 3600) return Math.floor(sec / 60) + ' min';
+    return Math.floor(sec / 3600) + ' h ' + Math.floor((sec % 3600) / 60) + ' min';
+  }
+
+  async function loadDiag() {
+    var d;
+    try { d = await S.api('/api/admin/diagnostics'); }
+    catch (e) { S.el('diag-meta').textContent = 'Diagnostics could not be loaded.'; return; }
+    diagData = d;
+    S.el('diag-meta').innerHTML = 'Server time <b>' + S.esc(fmtTime(d.time)) + '</b> · Up <b>' + S.esc(fmtUptime(d.uptimeSec)) + '</b> · Customers <b>' + (d.customers || 0) + '</b> · Mail today <b>' + (d.messages_today || 0) + '</b> · Orders today <b>' + (d.orders_today || 0) + '</b> · Summaries today <b>' + (d.summaries_today || 0) + '</b>';
+    var drops = d.drops || {};
+    var keys = Object.keys(drops);
+    S.el('diag-drops').innerHTML = keys.length
+      ? '<span class="pill pill-limit">Dropped mail: ' + keys.map(function (k) { return S.esc(k) + ' × ' + drops[k]; }).join(', ') + '</span>'
+      : '<span class="pill pill-active">No dropped mail</span>';
+    var lines = d.lines || [];
+    S.el('diag-log').textContent = lines.length
+      ? lines.map(function (l) { return (l.t || '').slice(11, 19) + '  ' + l.text; }).join('\n')
+      : 'No inbound mail yet in this server run.';
+    var shops = d.shops || [];
+    S.el('diag-shops').innerHTML = shops.length ? shops.map(function (s) {
+      return '<tr><td><b>' + S.esc(s.email) + '</b></td><td>' + S.esc(s.forwarding_address || '—') + '</td><td>' + S.esc(fmtTime(s.last_mail_at)) + '</td><td>' + S.esc(s.last_verdict || '—') + '</td></tr>';
+    }).join('') : '<tr><td colspan="4">No customers yet.</td></tr>';
+    var mail = d.recentMail || [];
+    S.el('diag-mail').innerHTML = mail.length ? mail.map(function (m) {
+      return '<tr><td>' + S.esc(fmtTime(m.received_at)) + '</td><td>' + S.esc(m.from_addr || '') + '</td><td>' + S.esc(m.subject || '') + '</td><td>' + S.esc(m.fwd_verdict || '—') + '</td></tr>';
+    }).join('') : '<tr><td colspan="4">No mail yet.</td></tr>';
+  }
+
+  function diagText() {
+    var d = diagData;
+    if (!d) return 'Diagnostics not loaded yet.';
+    var out = [];
+    out.push('Shop Worker diagnostics — ' + (d.time || ''));
+    out.push('Server up: ' + fmtUptime(d.uptimeSec) + ' · Customers: ' + (d.customers || 0) + ' · Mail today: ' + (d.messages_today || 0) + ' · Orders today: ' + (d.orders_today || 0) + ' · Summaries today: ' + (d.summaries_today || 0));
+    var drops = d.drops || {};
+    var keys = Object.keys(drops);
+    out.push('Drops: ' + (keys.length ? keys.map(function (k) { return k + ' x' + drops[k]; }).join(', ') : 'none'));
+    out.push('Recent log:');
+    (d.lines || []).forEach(function (l) { out.push((l.t || '') + '  ' + l.text); });
+    out.push('Shops:');
+    (d.shops || []).forEach(function (s) {
+      out.push((s.email || '') + ' | ' + (s.forwarding_address || '—') + ' | verified ' + (s.forwarding_verified_at || '—') + ' | last mail ' + (s.last_mail_at || '—') + ' | last check ' + (s.last_verdict || '—'));
+    });
+    out.push('Recent mail:');
+    (d.recentMail || []).forEach(function (m) {
+      out.push((m.received_at || '') + ' | ' + (m.from_addr || '') + ' | ' + (m.subject || '') + ' | ' + (m.fwd_verdict || '—'));
+    });
+    return out.join('\n');
+  }
+
+  async function copyDiag() {
+    var text = diagText();
+    try { await navigator.clipboard.writeText(text); }
+    catch (e) {
+      var ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch (e2) { /* clipboard unavailable */ }
+      document.body.removeChild(ta);
+    }
+    var note = S.el('diag-copied');
+    note.style.display = 'inline';
+    setTimeout(function () { note.style.display = 'none'; }, 4000);
   }
 
   S.el('signin-btn').addEventListener('click', function () { window.location.href = S.API + '/api/auth/google'; });
+  S.el('diag-copy').addEventListener('click', copyDiag);
+  S.el('diag-refresh').addEventListener('click', function () { loadDiag(); });
   load();
 })();
 </script>

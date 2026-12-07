@@ -20,6 +20,7 @@
 const crypto = require('node:crypto');
 const config = require('./config');
 const forwarding = require('./forwarding');
+const diag = require('./diagnostics');
 
 // Constant-time compare, so a wrong secret costs the same time as a right one.
 // Fail closed: no secret configured on the server = every call is refused.
@@ -35,7 +36,16 @@ function checkSecret(headerValue) {
 async function processInbound(db, body) {
   try {
     const to = forwarding.extractShopAddress([body && body.to]);
-    if (!to) return { ok: true, dropped: true, reason: 'no shop address' };
+    if (!to) {
+      // Log it: this drop used to be silent, so a mail sent with the
+      // wrong "to" (e.g. the shop owner's own address, which Gmail
+      // forwarding leaves in Delivered-To) vanished with no trace.
+      const dropLine = `[inbound] dropped mail with no shop address (to=${String((body && body.to) || '').slice(0, 100)})`;
+      console.log(dropLine);
+      diag.record(dropLine);
+      diag.bumpDrop('no shop address');
+      return { ok: true, dropped: true, reason: 'no shop address' };
+    }
     const { rows } = await db.query(
       `SELECT id, email FROM customers WHERE forwarding_address=$1`,
       [to],
@@ -43,7 +53,10 @@ async function processInbound(db, body) {
     const customer = rows[0];
     if (!customer) {
       // Wrong address: drop + log the address only, never the mail content.
-      console.log(`[inbound] dropped mail for unknown address ${to}`);
+      const dropLine = `[inbound] dropped mail for unknown address ${to}`;
+      console.log(dropLine);
+      diag.record(dropLine);
+      diag.bumpDrop('unknown address');
       return { ok: true, dropped: true, reason: 'unknown address' };
     }
     const from = String((body && body.from) || '');
@@ -70,8 +83,11 @@ async function processInbound(db, body) {
     // (2) Our own test-connection mail (from no-reply.orders@agktechhub.com).
     // The test mail is matched on the From: header too, in case the
     // sending relay rewrites the envelope sender.
-    const isConf = forwarding.isConfirmationMail(from, subject)
-      || (headerFrom && forwarding.isConfirmationMail(headerFrom, subject));
+    // Boolean() — without it, a false first check plus an empty
+    // headerFrom yields "" (not false), which Postgres rejects when
+    // it lands in the boolean columns.
+    const isConf = Boolean(forwarding.isConfirmationMail(from, subject)
+      || (headerFrom && forwarding.isConfirmationMail(headerFrom, subject)));
     const headerFromAddr = forwarding.extractEmail(headerFrom);
     const isOwnMail = from.toLowerCase() === config.fromAddress.toLowerCase()
       || (headerFromAddr && headerFromAddr === config.fromAddress.toLowerCase());
@@ -81,7 +97,10 @@ async function processInbound(db, body) {
       ? { verdict: 'exempt', matchedBy: null, reason: isConf ? 'gmail confirmation mail' : 'own test mail' }
       : forwarding.checkForwardingEvidence(evidence, customer.email);
     // Log the verdict with the address only, never mail content.
-    console.log(`[inbound] forwarding check ${check.verdict} for ${to} mode=${mode}${check.matchedBy ? ` via ${check.matchedBy}` : ''} (${check.reason})`);
+    // The same line also goes to the admin diagnostics buffer.
+    const verdictLine = `[inbound] forwarding check ${check.verdict} for ${to} mode=${mode}${check.matchedBy ? ` via ${check.matchedBy}` : ''} (${check.reason})`;
+    console.log(verdictLine);
+    diag.record(verdictLine);
     if (!exempt && mode === 'enforce' && check.verdict !== 'match') {
       // Dropped before storing: nothing reaches the order book, the
       // summary, or lastMailAt.
@@ -121,6 +140,7 @@ async function processInbound(db, body) {
     return { ok: true, confirmation: isConfirmation, codeSaved: false, forwardingVerdict: check.verdict };
   } catch (e) {
     console.error('[inbound] failed', e.message);
+    diag.record(`[inbound] failed ${e.message}`);
     return { ok: false, dropped: true };
   }
 }
