@@ -100,12 +100,48 @@
   .addr-row input { flex: 1; min-width: 0; font-family: inherit; font-size: 14px; padding: 9px 11px; border: 1px solid #e2e8f0; border-radius: 9px; background: #f8fafc; color: #12233a; }
   .mode-pick { display: flex; gap: 16px; flex-wrap: wrap; font-size: 14px; font-weight: 600; }
   .mode-pick label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .tabs { display: flex; gap: 4px; margin-top: 18px; border-bottom: 1px solid #e2e8f0; }
+  .tabs button { font-family: inherit; font-size: 14px; font-weight: 600; padding: 10px 16px; background: none; border: none; border-bottom: 2px solid transparent; color: #64748b; cursor: pointer; margin-bottom: -1px; }
+  .tabs button.active { color: #0f766e; border-bottom-color: #0d9488; }
+  .tabs button:hover { color: #12233a; }
+  .stats.two { grid-template-columns: repeat(2, 1fr); }
+  #tab-summary { margin-top: 14px; }
+  .back-btn { font-size: 14px; font-weight: 700; padding: 12px 20px; margin-bottom: 16px; }
+  .mobile-nav { display: none; }
+  @media (max-width: 860px) {
+    .mobile-nav { display: flex; gap: 4px; background: #0f2a43; border-radius: 12px; padding: 6px; margin-bottom: 16px; overflow-x: auto; }
+    .mobile-nav a { flex: 1; text-align: center; white-space: nowrap; padding: 9px 10px; border-radius: 8px; color: #cbd5e1; text-decoration: none; font-size: 13px; font-weight: 600; }
+    .mobile-nav a.active { background: rgba(45, 212, 191, 0.16); color: #fff; }
+  }
   @media (max-width: 860px) {
     .sidebar { display: none; }
     main { padding: 20px 16px 32px; }
     .stats { grid-template-columns: repeat(2, 1fr); }
     .grid { grid-template-columns: 1fr; }
   }
+
+  /* Setup checklist (Settings): 3 steps with badges. 7 Dec 2026 — Gemini + Claude advice. */
+  .setup-bar { background: #0f2a43; color: #fff; border-radius: 14px; padding: 16px 20px; margin-top: 14px; }
+  .setup-bar b { font-size: 16px; }
+  .setup-bar .bar { background: rgba(255,255,255,0.25); margin-top: 12px; }
+  .setup-bar .bar i { background: #2dd4bf; }
+  .step-card { margin-top: 14px; }
+  .step-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .step-head h2 { font-size: 16px; font-weight: 700; }
+  .step-badge { font-size: 12px; font-weight: 800; border-radius: 999px; padding: 6px 12px; white-space: nowrap; }
+  .badge-green { background: #15803d; color: #fff; }
+  .badge-yellow { background: #b45309; color: #fff; }
+  .badge-red { background: #b91c1c; color: #fff; }
+  .step-hint { font-size: 14px; line-height: 1.6; color: #334155; margin-top: 10px; }
+  .step-done-line { font-size: 14px; color: #64748b; margin-top: 8px; line-height: 1.6; }
+  .step-card.done .step-head h2 { color: #64748b; }
+  .step-card.done .step-body { display: none; }
+  .step-body { margin-top: 4px; }
+  .guide-imgs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
+  .guide-imgs figure { margin: 0; }
+  .guide-imgs img { width: 100%; border: 1px solid #e2e8f0; border-radius: 10px; display: block; }
+  .guide-imgs figcaption { font-size: 13px; font-weight: 700; margin-top: 6px; line-height: 1.4; }
+  @media (max-width: 860px) { .guide-imgs { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -114,9 +150,9 @@
     <div class="logo">Shop <span>Worker</span></div>
     <div class="logo-sub">Your shop orders, organised automatically.</div>
     <nav class="nav">
-      <a href="/" class="active">Dashboard</a>
+      <a href="/" class="active" id="nav-dashboard" data-view="dashboard">Dashboard</a>
       <a href="/pricing.html">Plans</a>
-      <a href="#settings" id="nav-settings">Settings</a>
+      <a href="#settings" id="nav-settings" data-view="settings">Settings</a>
       <a href="/admin.html" id="nav-admin" style="display:none;">Owner dashboard</a>
     </nav>
     <div class="side-card" id="plan-card" style="display:none;"><b>…</b><p>…</p></div>
@@ -133,16 +169,102 @@
 
     <!-- App view -->
     <div id="view-app" style="display:none;">
+      <nav class="mobile-nav" id="mobile-nav">
+        <a href="/" data-view="dashboard" class="active">Dashboard</a>
+        <a href="/pricing.html">Plans</a>
+        <a href="#settings" data-view="settings">Settings</a>
+        <a href="/admin.html" id="mobile-nav-admin" style="display:none;">Owner</a>
+      </nav>
+
       <div id="server-down">The server is not connected yet. Your dashboard will appear here once the server is up.</div>
+
+      <div id="view-dashboard">
+
       <header>
-        <div>
-          <h1 id="shop-title">Your shop</h1>
-          <p id="shop-sub">…</p>
-        </div>
-        <span class="plan-badge" id="plan-badge">…</span>
+        <h1 id="shop-title">Your shop</h1>
       </header>
 
-      <div class="alert" id="gmail-alert" style="display:none;">
+      <div class="alert red" id="blocked-alert" style="display:none;">
+        <div><b>Your account is blocked.</b><p id="blocked-text">Contact us to restart it.</p></div>
+      </div>
+
+      <div class="tabs">
+        <button type="button" id="tab-btn-orders" class="active">Orders</button>
+        <button type="button" id="tab-btn-summary">Summary</button>
+      </div>
+
+      <div id="tab-orders">
+
+      <div class="stats two">
+        <div class="stat"><small>New orders today</small><strong id="stat-orders">0</strong><span id="stat-orders-sub">Orders found today</span></div>
+        <div class="stat"><small>Questions, no reply</small><strong id="stat-questions">0</strong><span>Unanswered questions today</span></div>
+      </div>
+
+      <section class="card orders-card">
+        <h2>Order book</h2>
+        <p class="note" id="sheets-note" style="margin-top:6px;display:none;"></p>
+        <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;">
+          <input id="order-search" type="text" placeholder="Search orders…" style="font-family:inherit;font-size:14px;padding:8px 11px;border:1px solid #e2e8f0;border-radius:9px;flex:1;min-width:180px;">
+          <select id="order-status" style="font-family:inherit;font-size:14px;padding:8px 11px;border:1px solid #e2e8f0;border-radius:9px;">
+            <option value="">All statuses</option><option>New</option><option>Processing</option><option>Completed</option>
+          </select>
+          <button class="btn btn-ghost" id="dl-excel" type="button">Download Excel</button>
+          <button class="btn btn-teal" id="refresh-orders" type="button">Refresh now</button>
+          <span class="note" id="dl-note"></span> <span class="note" id="refresh-note"></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Customer</th><th>Order</th><th>Amount</th><th>Source</th><th>Status</th></tr></thead>
+            <tbody id="orders-body"><tr><td colspan="6">No orders yet.</td></tr></tbody>
+          </table>
+        </div>
+        <div class="email-view" id="email-view" style="display:none;"></div>
+      </section>
+
+      </div>
+
+      <div id="tab-summary" style="display:none;">
+
+        <section class="card">
+          <h2>Today&rsquo;s summary</h2>
+          <p class="summary-big" id="summary-headline">No summary yet.</p>
+          <p class="summary-sub" id="summary-sub">Click “Get the summary now” to make your first one.</p>
+          <div id="summary-body" style="font-size:14px;line-height:1.7;margin-top:10px;white-space:pre-wrap;"></div>
+          <div class="actions">
+            <span class="switch-wrap"><button class="switch" id="autoSwitch" type="button" aria-label="Automatic summaries"></button><span id="autoLabel">Automatic: ON</span></span>
+            <button class="btn btn-teal" id="freshBtn" type="button">Get the summary now</button>
+            <button class="btn btn-ghost" id="fixBtn" type="button" style="display:none;">Fix this summary</button>
+          </div>
+          <div class="note" id="freshNote"></div>
+          <div id="fix-box" style="display:none;">
+            <div class="field"><label>Headline</label><input id="fix-headline" type="text"></div>
+            <div class="field"><label>Summary text</label><textarea id="fix-body" rows="4"></textarea></div>
+            <p style="margin-top:10px;"><button class="btn btn-teal" id="fix-save" type="button">Save fix</button></p>
+          </div>
+        </section>
+
+      </div>
+
+      </div>
+
+            <div id="view-settings" style="display:none;">
+
+      <button class="btn btn-teal back-btn" id="back-dashboard" type="button">&larr; Back to Dashboard</button>
+
+      <div class="setup-bar" id="setup-bar">
+        <b id="setup-bar-text">Setup: 0 of 3 steps complete</b>
+        <div class="bar"><i id="setup-bar-fill" style="width:0%"></i></div>
+      </div>
+
+      <section class="card step-card" id="step-gmail">
+        <div class="step-head">
+          <h2>1. Gmail forwarding</h2>
+          <span class="step-badge badge-red" id="badge-gmail">! Action Required</span>
+        </div>
+        <p class="step-done-line" id="done-gmail" style="display:none;"></p>
+        <div class="step-body" id="body-gmail">
+          <p class="step-hint" id="hint-gmail"></p>
+<div class="alert" id="gmail-alert" style="display:none;">
         <div>
           <b id="gmail-alert-title">Gmail connected</b>
           <p id="gmail-alert-text">…</p>
@@ -150,19 +272,15 @@
         <button class="btn btn-amber" type="button" id="reallow-btn">Re-allow Gmail</button>
       </div>
 
-      <div class="alert red" id="blocked-alert" style="display:none;">
-        <div><b>Your account is blocked.</b><p id="blocked-text">Contact us to restart it.</p></div>
-      </div>
-
-      <!-- Forwarding way: your own Shop Worker address (shown when intakeMode is 'forwarding') -->
-      <section class="card" id="forwarding-panel" style="display:none;margin-top:14px;">
-        <h2>Your Shop Worker address</h2>
+              <div id="forwarding-panel" style="display:none;">
+        
         <p style="font-size:13px;color:#64748b;margin-top:4px;line-height:1.6;">Your customers' order emails come here — not to your Gmail. Forward them once, and the order book fills itself.</p>
         <div class="field"><label>Your forwarding address</label>
           <div class="addr-row"><input id="fwd-address" type="text" readonly><button class="btn btn-ghost" id="fwd-copy-addr" type="button">Copy</button></div>
         </div>
+        <p style="margin-top:14px;"><a class="btn btn-teal" id="fwd-connect-btn" href="https://mail.google.com/mail/u/0/#settings/fwdandpop" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block;">Open Gmail Forwarding Settings</a></p>
         <ol class="fwd-steps">
-          <li>In your Gmail: Settings → Forwarding → add the address above.</li>
+          <li>Add the address above in Gmail. Tap &ldquo;Open Gmail Forwarding Settings&rdquo; above &mdash; it opens the right page.</li>
           <li>Google sends a verification email to that address — it shows below. Tap the link in it to verify.</li>
           <li>Forward all mail, or make a filter for order emails only. Done — orders arrive by themselves.</li>
         </ol>
@@ -182,35 +300,49 @@
         </div>
         <p class="note" id="fwd-note"></p>
         <p style="font-size:12px;color:#64748b;margin-top:10px;line-height:1.6;">Summaries come from no-reply.orders@agktechhub.com — check your spam folder for that address and move it to your inbox, or the emails will keep landing in spam. Even then, your orders are always safe on this dashboard.</p>
+        <div id="gmail-stuck" style="margin-top:16px;">
+          <h3 style="font-size:14px;">If you are stuck, follow these steps:</h3>
+          <div class="guide-imgs">
+            <figure><img src="/img/gmail-forward-1.png" alt="Click Add a forwarding address"><figcaption>1. Click &lsquo;Add a forwarding address&rsquo;</figcaption></figure>
+            <figure><img src="/img/gmail-forward-2.png" alt="Paste your Shop Worker address"><figcaption>2. Paste your Shop Worker address, then tap Next</figcaption></figure>
+            <figure><img src="/img/gmail-forward-3.png" alt="Tap Proceed to send the verification email"><figcaption>3. Tap Proceed &mdash; Google sends the verification email</figcaption></figure>
+          </div>
+        </div>
+              </div>
+        </div>
       </section>
 
-      <div class="stats">
-        <div class="stat"><small>New orders today</small><strong id="stat-orders">0</strong><span id="stat-orders-sub">Orders found today</span></div>
-        <div class="stat"><small>Questions, no reply</small><strong id="stat-questions">0</strong><span>Unanswered questions today</span></div>
+      <section class="card step-card" id="step-key">
+        <div class="step-head">
+          <h2>2. Gemini key</h2>
+          <span class="step-badge badge-red" id="badge-key">! Action Required</span>
+        </div>
+        <p class="step-done-line" id="done-key" style="display:none;"></p>
+        <div class="step-body" id="body-key">
+          <p class="step-hint" id="hint-key"></p>
+          <p style="font-size:14px;line-height:1.6;color:#334155;">Your free Gemini key reads your order emails and writes the summaries. It is stored encrypted on our server.</p>
+<div class="field"><label>Your free Gemini key</label><input id="set-key" type="password" placeholder="Paste your key from Google AI Studio (free, 2 minutes)"><small><span id="key-status">Checking your key…</span> — your key is stored encrypted on our server. It can only ask questions — it cannot read email or spend money.</small>
+          <p style="margin-top:8px;"><button class="btn btn-ghost" id="test-key-btn" type="button">Test my key</button> <button class="btn btn-teal" id="save-key-btn" type="button">Save key</button> <span class="note" id="key-test-note"></span></p>
+        </div>
+        </div>
+      </section>
+
+      <section class="card step-card" id="step-orders">
+        <div class="step-head">
+          <h2>3. Orders</h2>
+          <span class="step-badge badge-yellow" id="badge-orders">○ Pending</span>
+        </div>
+        <p class="step-done-line" id="done-orders" style="display:none;"></p>
+        <div class="step-body" id="body-orders">
+          <p class="step-hint" id="orders-step-text"></p>
+          <p style="margin-top:10px;"><button class="btn btn-ghost" id="goto-dashboard-btn" type="button" style="display:none;">Go to Dashboard</button></p>
+        </div>
+      </section>
+
+      <div class="stats two">
         <div class="stat"><small>Summaries this month</small><strong id="stat-summaries">0</strong><span id="stat-summaries-sub">…</span></div>
         <div class="stat"><small>Tokens this month</small><strong id="stat-tokens">0</strong><span id="stat-tokens-sub">…</span></div>
       </div>
-
-      <div class="nudge" id="nudge" style="display:none;"></div>
-
-      <div class="grid">
-        <section class="card">
-          <h2>Today&rsquo;s summary</h2>
-          <p class="summary-big" id="summary-headline">No summary yet.</p>
-          <p class="summary-sub" id="summary-sub">Click “Get the summary now” to make your first one.</p>
-          <div id="summary-body" style="font-size:14px;line-height:1.7;margin-top:10px;white-space:pre-wrap;"></div>
-          <div class="actions">
-            <span class="switch-wrap"><button class="switch" id="autoSwitch" type="button" aria-label="Automatic summaries"></button><span id="autoLabel">Automatic: ON</span></span>
-            <button class="btn btn-teal" id="freshBtn" type="button">Get the summary now</button>
-            <button class="btn btn-ghost" id="fixBtn" type="button" style="display:none;">Fix this summary</button>
-          </div>
-          <div class="note" id="freshNote"></div>
-          <div id="fix-box" style="display:none;">
-            <div class="field"><label>Headline</label><input id="fix-headline" type="text"></div>
-            <div class="field"><label>Summary text</label><textarea id="fix-body" rows="4"></textarea></div>
-            <p style="margin-top:10px;"><button class="btn btn-teal" id="fix-save" type="button">Save fix</button></p>
-          </div>
-        </section>
 
         <section class="card">
           <h3>Gemini status</h3>
@@ -226,27 +358,6 @@
           <div class="bar-label" id="bar-tokens-label">…</div>
           <p id="gemini-key-note" style="font-size:12px;color:#64748b;margin-top:12px;line-height:1.6;">Checking your key…</p>
         </section>
-      </div>
-
-      <section class="card orders-card">
-        <h2>Order book</h2>
-        <p class="note" id="sheets-note" style="margin-top:6px;display:none;"></p>
-        <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;">
-          <input id="order-search" type="text" placeholder="Search orders…" style="font-family:inherit;font-size:14px;padding:8px 11px;border:1px solid #e2e8f0;border-radius:9px;flex:1;min-width:180px;">
-          <select id="order-status" style="font-family:inherit;font-size:14px;padding:8px 11px;border:1px solid #e2e8f0;border-radius:9px;">
-            <option value="">All statuses</option><option>New</option><option>Processing</option><option>Completed</option>
-          </select>
-          <button class="btn btn-ghost" id="dl-excel" type="button">Download Excel</button>
-          <span class="note" id="dl-note"></span>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Date</th><th>Customer</th><th>Order</th><th>Amount</th><th>Source</th><th>Status</th></tr></thead>
-            <tbody id="orders-body"><tr><td colspan="6">No orders yet.</td></tr></tbody>
-          </table>
-        </div>
-        <div class="email-view" id="email-view" style="display:none;"></div>
-      </section>
 
       <section class="card orders-card" id="settings">
         <h2>Settings</h2>
@@ -269,11 +380,14 @@
           <small id="timer-help">Type any time in minutes, or tap a button above, then Save settings. Fastest check on your plan: <span id="timer-min">30</span> minutes. Longest: 24 hours (1440 minutes). Longer gaps make your free summaries last longer.</small>
         </div>
         <div class="field"><label>Monthly token limit</label><input id="set-tokens" type="number" min="1000" step="1000"><small>Your Gemini key limit for the month. Default 1,000,000.</small></div>
-        <div class="field"><label>Your free Gemini key</label><input id="set-key" type="password" placeholder="Paste your key from Google AI Studio (free, 2 minutes)"><small><span id="key-status">Checking your key…</span> — your key is stored encrypted on our server. It can only ask questions — it cannot read email or spend money.</small>
-          <p style="margin-top:8px;"><button class="btn btn-ghost" id="test-key-btn" type="button">Test my key</button> <span class="note" id="key-test-note"></span></p>
-        </div>
+        
         <p style="margin-top:14px;"><button class="btn btn-teal" id="save-settings" type="button">Save settings</button> <span class="note" id="settings-note"></span></p>
       </section>
+
+
+            <div class="nudge" id="nudge" style="display:none;"></div>
+
+      </div>
 
       <footer>
         <span>Shop Worker</span><a href="/pricing.html">Plans</a><a href="https://agktechhub.com/shop-worker-privacy.html" target="_blank" rel="noopener">Privacy</a><a href="#" id="logout-link">Sign out</a>
@@ -352,9 +466,7 @@
     }
     show('app');
     var c = data.customer, u = data.usage;
-    S.el('shop-title').textContent = c.shopName || c.email;
-    S.el('shop-sub').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · Timer: ' + timerWords(c.checkIntervalMinutes);
-    S.el('plan-badge').textContent = c.plan.charAt(0).toUpperCase() + c.plan.slice(1);
+    S.el('shop-title').textContent = c.email;
     var trialLeft = '';
     if (c.plan === 'trial' && c.trialEndsAt) {
       var daysLeft = Math.max(0, Math.ceil((new Date(c.trialEndsAt).getTime() - Date.now()) / 86400000));
@@ -368,7 +480,7 @@
         ? 'Gemini key: no key on server — Paste your free Gemini key to start summaries. Summaries stop until you paste one.'
         : 'Gemini key: no key on server — paste your free Gemini key in Settings below.');
     S.el('key-status').textContent = c.hasGeminiKey ? 'Key saved on server ✓' : 'No key on server';
-    if (c.isOwner) S.el('nav-admin').style.display = 'block';
+    if (c.isOwner) { S.el('nav-admin').style.display = 'block'; S.el('mobile-nav-admin').style.display = 'block'; }
 
     // Forwarding way: show the Shop Worker address panel, hide the Gmail box.
     var fwd = data.forwarding || {};
@@ -495,6 +607,9 @@
     S.el('set-timer').min = planMin(c.plan);
     S.el('timer-min').textContent = String(planMin(c.plan));
     S.el('set-tokens').value = c.tokenLimitMonthly || 1000000;
+
+    // Setup checklist (Settings): Gmail, Gemini key, Orders.
+    renderSetup(data);
   }
 
   function pill(status) {
@@ -647,6 +762,7 @@
     try {
       await S.api('/api/settings', { method: 'POST', body: body });
       S.el('settings-note').textContent = 'Saved.';
+      if (key) S.el('key-test-note').textContent = 'Key saved ✓';
       S.el('set-key').value = '';
       load();
     } catch (e) { S.el('settings-note').textContent = 'Could not save: ' + e.message; }
@@ -681,7 +797,7 @@
         if (data && data.forwarding && data.forwarding.hasMail) {
           clearInterval(poll);
           note.textContent = 'Test mail arrived — your forwarding address works ✓';
-          renderFwdStatus(data.forwarding);
+          renderSetup(data);
         } else if (tries >= 20) {
           clearInterval(poll);
           note.textContent = 'No test mail yet after 1 minute — check again shortly. If it never arrives, check the address and try again.';
@@ -698,19 +814,192 @@
       S.el('fwd-verify-box').style.display = 'none';
       S.el('fwd-note').textContent = 'New address made — update your Gmail forwarding to use it.';
       renderFwdStatus({ hasMail: false });
+      load();
     } catch (e) { S.el('fwd-note').textContent = 'Could not make a new address: ' + e.message; }
   });
   S.el('test-key-btn').addEventListener('click', async function () {
     var note = S.el('key-test-note');
     note.textContent = 'Checking your key…';
     try {
+      var typed = S.el('set-key').value.trim();
       var r = await S.api('/api/forwarding/test-key', {
         method: 'POST',
-        body: { key: S.el('set-key').value.trim() || undefined },
+        body: { key: typed || undefined },
       });
-      note.textContent = r.ok ? 'Key works ✓' : 'Key does not work — check it and try again.';
+      if (r.ok) {
+        keyTestOk = true; keyTestFailed = false;
+        note.textContent = typed ? 'Key works ✓ — tap “Save key” to save it.' : 'Key works ✓';
+      } else {
+        keyTestOk = false; keyTestFailed = true;
+        note.textContent = 'Key does not work — check it and try again.';
+      }
+      if (lastData) renderSetup(lastData);
     } catch (e) { note.textContent = 'Could not check the key: ' + e.message; }
   });
+  // A new key typed in clears the last test result — it has not been tested yet.
+  S.el('set-key').addEventListener('input', function () {
+    keyTestOk = false; keyTestFailed = false;
+    if (lastData) renderSetup(lastData);
+  });
+  // "Save key" reuses the existing Save settings flow (same endpoint).
+  S.el('save-key-btn').addEventListener('click', function () {
+    S.el('save-settings').click();
+  });
+
+  // ---- Setup checklist (Settings): Gmail, Gemini key, Orders ----
+  // Server-side facts only. The server cannot see inside the user's
+  // Gmail in real time, and it cannot see the click on the Gmail
+  // verification link — so "Connected" means the confirmation arrived
+  // AND mail is reaching us after it (an order, or any mail after the
+  // confirmation). The confirmation mail itself does not count: it
+  // arrives before the link is clicked, so it can never prove
+  // forwarding is on. forwarding_verified_at is set when the
+  // confirmation ARRIVES, not when the user clicks the link.
+  var keyTestOk = false, keyTestFailed = false;
+  var lastData = null;
+  function setStep(name, status, hint, doneLine) {
+    var badge = S.el('badge-' + name);
+    var card = S.el('step-' + name);
+    var done = S.el('done-' + name);
+    var hintEl = name === 'orders' ? S.el('orders-step-text') : S.el('hint-' + name);
+    var green = status === 'connected';
+    badge.className = 'step-badge badge-' + (green ? 'green' : status === 'pending' ? 'yellow' : 'red');
+    badge.textContent = green ? (name === 'orders' ? '✓ Active' : '✓ Connected')
+      : status === 'pending' ? '○ Pending' : '! Action Required';
+    card.classList.toggle('done', green);
+    done.style.display = green ? 'block' : 'none';
+    if (green) done.textContent = doneLine;
+    if (hintEl) hintEl.textContent = green ? '' : hint;
+  }
+  function gmailStep(data) {
+    var c = data.customer, fwd = data.forwarding || {};
+    if ((c.intakeMode || 'forwarding') !== 'forwarding') {
+      // Legacy Google way: the Gmail connection itself is the step.
+      if (c.gmailConnected) {
+        var days = c.gmailDaysLeft;
+        if (days === null || days > 2)
+          return { status: 'connected', done: 'Connected — Gmail is linked' + (days !== null ? ' · ' + days + ' days left' : '') + '.' };
+        return { status: 'pending', hint: 'Gmail expires in ' + days + ' day' + (days === 1 ? '' : 's') + ' — reconnect soon, or summaries will stop.' };
+      }
+      return { status: 'action', hint: 'Gmail is not connected — summaries will stop until you connect it.' };
+    }
+    if (fwd.stale)
+      return { status: 'action', hint: 'No mail for 3 days — check your Gmail forwarding settings.' };
+    var vm = fwd.verificationMail || {};
+    var mailAfterConfirm = false;
+    if (fwd.lastMailAt && vm.receivedAt)
+      mailAfterConfirm = new Date(fwd.lastMailAt).getTime() > new Date(vm.receivedAt).getTime();
+    var ordersFlowing = (data.orders || []).length > 0;
+    if (fwd.verifiedAt && (ordersFlowing || mailAfterConfirm))
+      return { status: 'connected', done: 'Connected — mail arriving from your Gmail' + (fwd.lastMailAt ? ' · last mail ' + timeAgo(fwd.lastMailAt) : '') + '.' };
+    if (fwd.verifiedAt || fwd.verifyLink)
+      return { status: 'pending', hint: 'Google sent the verification email — tap the link below to verify, then send a test order.' };
+    return { status: 'action', hint: 'Forwarding is not set up yet — add the address above in Gmail.' };
+  }
+  function keyStep(data) {
+    var c = data.customer, u = data.usage;
+    if (!c.hasGeminiKey)
+      return { status: 'action', hint: 'No Gemini key — insert the key here.' };
+    if (keyTestFailed)
+      return { status: 'action', hint: 'Key does not work — check it and try again.' };
+    if (u.monthTokens > 0 || keyTestOk)
+      return { status: 'connected', done: 'Connected — key works ✓ · ' + u.monthTokens.toLocaleString() + ' tokens used this month.' };
+    return { status: 'pending', hint: 'Key saved — tap “Test my key” to check it works.' };
+  }
+  function ordersStep(data, gmailGreen, keyGreen) {
+    var n = (data.orders || []).length;
+    if (n > 0)
+      return { status: 'connected', done: n + ' order' + (n === 1 ? '' : 's') + ' in the book · ' + data.usage.ordersToday + ' new today.' };
+    if (gmailGreen && keyGreen)
+      return { status: 'pending', hint: 'Forwarding and key are connected. Waiting for your first order — send a test order to your Gmail, then tap “Get the summary now” on the Dashboard.', showGo: true };
+    return { status: 'action', hint: 'Finish the Gmail and Gemini key steps above first — orders cannot flow yet.' };
+  }
+  function renderSetup(data) {
+    lastData = data;
+    renderFwdStatus(data.forwarding || {});
+    var g = gmailStep(data);
+    var k = keyStep(data);
+    setStep('gmail', g.status, g.hint || '', g.done || '');
+    setStep('key', k.status, k.hint || '', k.done || '');
+    var o = ordersStep(data, g.status === 'connected', k.status === 'connected');
+    setStep('orders', o.status, o.hint || '', o.done || '');
+    S.el('goto-dashboard-btn').style.display = o.showGo ? 'inline-block' : 'none';
+    var done = [g, k, o].filter(function (s) { return s.status === 'connected'; }).length;
+    S.el('setup-bar-text').textContent = 'Setup: ' + done + ' of 3 steps complete';
+    S.el('setup-bar-fill').style.width = (done / 3 * 100) + '%';
+    // Verification box + code box: hidden once the address is connected;
+    // active again while disconnected.
+    var fwd = data.forwarding || {};
+    var vb = S.el('fwd-verify-box');
+    vb.style.display = g.status === 'connected' ? 'none' : (fwd.verifyLink ? 'block' : 'none');
+    var cb = S.el('fwd-code-box');
+    cb.style.display = g.status === 'connected' ? 'none' : (fwd.code ? 'block' : 'none');
+    // "Get a new address" while disconnected; "Reset forwarding address" once connected.
+    S.el('fwd-reset-btn').textContent = g.status === 'connected' ? 'Reset forwarding address' : 'Get a new address';
+  }
+
+  // Dashboard tabs (Orders / Summary) + Dashboard / Settings views.
+  // The tab the shop last left open is remembered (localStorage);
+  // the view is Dashboard unless the page opened with #settings.
+  var currentAppView = (window.location.hash === '#settings') ? 'settings' : 'dashboard';
+  function showAppView(name) {
+    currentAppView = name;
+    S.el('view-dashboard').style.display = name === 'dashboard' ? 'block' : 'none';
+    S.el('view-settings').style.display = name === 'settings' ? 'block' : 'none';
+    document.querySelectorAll('[data-view]').forEach(function (a) {
+      a.classList.toggle('active', a.getAttribute('data-view') === name);
+    });
+    window.scrollTo(0, 0);
+  }
+  function showTab(name) {
+    var orders = name !== 'summary';
+    S.el('tab-orders').style.display = orders ? 'block' : 'none';
+    S.el('tab-summary').style.display = orders ? 'none' : 'block';
+    S.el('tab-btn-orders').classList.toggle('active', orders);
+    S.el('tab-btn-summary').classList.toggle('active', !orders);
+    try { localStorage.setItem('sw-dash-tab', orders ? 'orders' : 'summary'); } catch (e) {}
+  }
+  document.querySelectorAll('[data-view]').forEach(function (a) {
+    a.addEventListener('click', function (e) { e.preventDefault(); showAppView(a.getAttribute('data-view')); });
+  });
+  S.el('tab-btn-orders').addEventListener('click', function () { showTab('orders'); });
+  S.el('tab-btn-summary').addEventListener('click', function () { showTab('summary'); });
+  S.el('back-dashboard').addEventListener('click', function () { showAppView('dashboard'); });
+  S.el('goto-dashboard-btn').addEventListener('click', function () { showAppView('dashboard'); });
+  // Guide images (Settings): hide any that are missing — the real Gmail
+  // screenshots are supplied separately. If none load, hide the section.
+  (function () {
+    var sec = S.el('gmail-stuck');
+    function hideIfEmpty() {
+      var figs = sec.querySelectorAll('figure');
+      var visible = 0;
+      figs.forEach(function (f) { if (f.style.display !== 'none') visible++; });
+      if (!visible) sec.style.display = 'none';
+    }
+    sec.querySelectorAll('img').forEach(function (img) {
+      function hide() { var fig = img.closest('figure'); if (fig) fig.style.display = 'none'; hideIfEmpty(); }
+      if (img.complete) { if (!img.naturalWidth) hide(); }
+      else img.addEventListener('error', hide);
+    });
+  })();
+  // "Refresh now": re-fetch the order book (with the current search and
+  // status filter) and the dashboard data, then show the latest orders.
+  S.el('refresh-orders').addEventListener('click', async function () {
+    var btn = S.el('refresh-orders'), note = S.el('refresh-note');
+    btn.disabled = true; note.textContent = 'Refreshing…';
+    try {
+      await load();
+      reloadOrders();
+      note.textContent = 'Updated just now.';
+    } catch (e) { note.textContent = 'Could not refresh: ' + e.message; }
+    btn.disabled = false;
+  });
+  (function () {
+    var tab = 'orders';
+    try { tab = localStorage.getItem('sw-dash-tab') || 'orders'; } catch (e) {}
+    showTab(tab);
+    showAppView(currentAppView);
+  })();
 
   load();
 })();
