@@ -18,7 +18,12 @@ const config = {
   encryptionKey: env('ENCRYPTION_KEY', ''),
   ownerEmails: (env('OWNER_EMAILS', 'asifgkazi@gmail.com,agktech25@gmail.com'))
     .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
-  corsOrigin: env('CORS_ORIGIN', ''), // e.g. https://shop-worker.pages.dev
+  // Frontends that may call the API (comma-separated): the custom domain
+  // first (primary — post-login redirects go there), then Pages.
+  // The API echoes the request Origin only when it is in this list, so
+  // a single static origin cannot lock the other frontend out.
+  corsOrigins: (env('CORS_ORIGIN', 'https://shopworker.agktechhub.com,https://shop-worker.pages.dev'))
+    .split(',').map((s) => s.trim()).filter(Boolean),
   apiPublicUrl: env('API_PUBLIC_URL', ''),
   // Fallback Gemini key (ours) used only when a customer has no key yet.
   // One summary costs less than one cent. Never log it.

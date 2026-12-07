@@ -13,11 +13,12 @@ config.inboundSecret = 'test-secret';
 
 // Minimal mock req: an EventEmitter that emits the body then 'end'.
 // Minimal mock res: captures status + parsed JSON body.
-function mockReq({ method = 'POST', url = '/api/inbound', body = '{}', secret = 'test-secret' } = {}) {
+function mockReq({ method = 'POST', url = '/api/inbound', body = '{}', secret = 'test-secret', origin } = {}) {
   const req = new EventEmitter();
   req.method = method;
   req.url = url;
   req.headers = { 'x-inbound-secret': secret };
+  if (origin) req.headers.origin = origin;
   process.nextTick(() => {
     if (body !== null) req.emit('data', body);
     req.emit('end');
@@ -92,4 +93,49 @@ test('intentional drops stay 200: unknown address is not a failure', async () =>
   } finally {
     inbound.processInbound = orig;
   }
+});
+
+// --- CORS: both frontends allowed, strangers are not ---
+// The CORS block runs before the route logic, so a 401 (wrong secret)
+// still carries the CORS headers — that lets these tests check the
+// header without a database. The custom domain + Pages are the two
+// allowed origins; anything else gets no CORS header at all.
+
+config.corsOrigins = ['https://shopworker.agktechhub.com', 'https://shop-worker.pages.dev'];
+
+async function callWithOrigin(origin, method = 'POST') {
+  const req = mockReq({ method, origin });
+  const res = mockRes();
+  await routes.handle(req, res);
+  return res;
+}
+
+test('CORS: the custom domain Origin is echoed with credentials', async () => {
+  const res = await callWithOrigin('https://shopworker.agktechhub.com');
+  assert.equal(res.headers['Access-Control-Allow-Origin'], 'https://shopworker.agktechhub.com');
+  assert.equal(res.headers['Access-Control-Allow-Credentials'], 'true');
+  assert.equal(res.headers.Vary, 'Origin');
+});
+
+test('CORS: the Pages Origin is echoed too', async () => {
+  const res = await callWithOrigin('https://shop-worker.pages.dev');
+  assert.equal(res.headers['Access-Control-Allow-Origin'], 'https://shop-worker.pages.dev');
+  assert.equal(res.headers['Access-Control-Allow-Credentials'], 'true');
+});
+
+test('CORS: a stranger Origin gets no CORS header', async () => {
+  const res = await callWithOrigin('https://evil.example');
+  assert.equal(res.headers['Access-Control-Allow-Origin'], undefined);
+  assert.equal(res.headers['Access-Control-Allow-Credentials'], undefined);
+});
+
+test('CORS: no Origin header gets no CORS header', async () => {
+  const res = await callWithOrigin(undefined);
+  assert.equal(res.headers['Access-Control-Allow-Origin'], undefined);
+});
+
+test('CORS: an OPTIONS preflight from an allowed Origin answers 204', async () => {
+  const res = await callWithOrigin('https://shopworker.agktechhub.com', 'OPTIONS');
+  assert.equal(res.status, 204);
+  assert.equal(res.headers['Access-Control-Allow-Origin'], 'https://shopworker.agktechhub.com');
 });

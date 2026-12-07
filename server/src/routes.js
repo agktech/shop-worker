@@ -46,8 +46,9 @@ function parseCookies(req) {
 function setSession(res, payload) {
   const cookie = signSession(config.sessionSecret, payload);
   const attrs = ['Path=/', 'HttpOnly', 'SameSite=None', 'Max-Age=2592000']; // 30 days
-  // SameSite=None + Secure: the frontend lives on another site
-  // (shop-worker.pages.dev), so the cookie must travel cross-site.
+  // SameSite=None + Secure: the frontends live on other sites
+  // (shopworker.agktechhub.com and shop-worker.pages.dev), so the cookie
+  // must travel cross-site.
   if (config.apiPublicUrl.startsWith('https://')) attrs.push('Secure');
   res.setHeader('Set-Cookie', `sw_session=${cookie}; ${attrs.join('; ')}`);
 }
@@ -132,9 +133,14 @@ async function handle(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
 
-  // CORS for the Pages frontend (one origin only).
-  if (config.corsOrigin) {
-    res.setHeader('Access-Control-Allow-Origin', config.corsOrigin);
+  // CORS for the frontends (custom domain + Pages). Echo the request
+  // Origin only when it is one of the allowed origins — a single static
+  // origin would lock the other frontend out: its API calls would be
+  // blocked and it would look signed out even with a valid session.
+  const origin = req.headers.origin;
+  if (origin && config.corsOrigins.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
@@ -238,8 +244,9 @@ async function handle(req, res) {
         await db.query(`UPDATE customers SET ${updates.join(', ')} WHERE id=$${params.length}`, params);
       }
       setSession(res, { sub: customer.id, email: customer.email, exp: Math.floor(Date.now() / 1000) + 2592000 });
-      // Back to the frontend, not the API root (which has no page).
-      res.writeHead(302, { Location: config.corsOrigin || '/' });
+      // Back to the primary frontend (the first allowed origin — the
+      // custom domain), not the API root (which has no page).
+      res.writeHead(302, { Location: config.corsOrigins[0] || '/' });
       return res.end();
     }
 
