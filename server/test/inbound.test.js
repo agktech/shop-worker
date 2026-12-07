@@ -5,12 +5,18 @@ const inbound = require('../src/inbound');
 
 // Fake db: the customer lookup returns one row for the known address only;
 // every other query is recorded and returns an empty result.
-function makeDb(knownAddress, knownEmail = 'shopowner@gmail.com') {
+// mode: when given, the settings query returns this forwarding-check mode
+// row (the owner toggle); when omitted, no row exists and the mode falls
+// back to config (env), which the older tests set directly.
+function makeDb(knownAddress, knownEmail = 'shopowner@gmail.com', mode) {
   const calls = [];
   const db = {
     calls,
     async query(sql, params) {
       calls.push({ sql, params });
+      if (/FROM settings WHERE key/.test(sql)) {
+        return mode ? { rows: [{ value: mode }] } : { rows: [] };
+      }
       if (/FROM customers WHERE forwarding_address/.test(sql)) {
         return knownAddress && params[0] === knownAddress
           ? { rows: [{ id: 'cust-1', email: knownEmail, forwarding_code: null }] }
@@ -348,4 +354,33 @@ test('boolean columns get real booleans, never "" (empty headerFrom + normal mai
   assert.ok(ins, 'insert ran');
   assert.strictEqual(ins.params[5], false, 'processed is boolean false, not ""');
   assert.strictEqual(ins.params[6], false, 'is_confirmation is boolean false, not ""');
+});
+
+test('DB mode wins over config: settings row enforce + config log drops a mismatch', async () => {
+  // The owner toggle (settings table) decides the mode; the env/config
+  // value is only the fallback when no row exists.
+  config.forwardingCheckMode = 'log';
+  const db = makeDb(SHOP_ADDR, 'shopowner@gmail.com', 'enforce');
+  const out = await inbound.processInbound(db, {
+    to: SHOP_ADDR,
+    from: 'stranger@evil.com', subject: 'Fake order', date: '', text: '100x gold',
+  });
+  assert.deepEqual(out, { ok: true, dropped: true, reason: 'forwarding check failed', forwardingVerdict: 'mismatch' });
+  assert.equal(db.calls.some((c) => /INSERT INTO incoming_messages/.test(c.sql)), false);
+});
+
+test('DB mode wins over config: settings row log + config enforce accepts a mismatch', async () => {
+  config.forwardingCheckMode = 'enforce';
+  try {
+    const db = makeDb(SHOP_ADDR, 'shopowner@gmail.com', 'log');
+    const out = await inbound.processInbound(db, {
+      to: SHOP_ADDR,
+      from: 'stranger@evil.com', subject: 'Fake order', date: '', text: '100x gold',
+    });
+    assert.equal(out.dropped, undefined, 'log mode accepts the mail');
+    assert.equal(out.forwardingVerdict, 'mismatch');
+    assert.equal(db.calls.some((c) => /INSERT INTO incoming_messages/.test(c.sql)), true);
+  } finally {
+    config.forwardingCheckMode = 'log';
+  }
 });

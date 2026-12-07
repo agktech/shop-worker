@@ -143,3 +143,13 @@ CREATE INDEX IF NOT EXISTS idx_summaries_customer_created ON summaries (customer
 CREATE INDEX IF NOT EXISTS idx_orders_customer_created ON orders (customer_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_customer_status ON orders (customer_id, status);
 CREATE INDEX IF NOT EXISTS idx_customers_plan_status ON customers (plan_id, status);
+
+-- Server settings (key/value): the forwarding check mode lives here so
+-- the owner can change it from the admin page and it survives restarts.
+-- The env var FORWARDING_CHECK_MODE is only the fallback when no row
+-- exists yet. Created on boot (schema.sql runs in migrate()).
+CREATE TABLE IF NOT EXISTS settings (
+  key        TEXT PRIMARY KEY,
+  value      TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

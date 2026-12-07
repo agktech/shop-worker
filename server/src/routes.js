@@ -11,6 +11,7 @@ const worker = require('./worker');
 const limits = require('./limits');
 const forwarding = require('./forwarding');
 const inbound = require('./inbound');
+const settings = require('./settings');
 const diagnostics = require('./diagnostics');
 const send = require('./send');
 const { encrypt, decrypt, signSession, verifySession } = require('./crypto');
@@ -532,6 +533,19 @@ async function handle(req, res) {
       // mail goes missing — no mail bodies, secrets or keys in it.
       if (path === '/api/admin/diagnostics' && req.method === 'GET') {
         return json(res, 200, await diagnostics.getDiagnostics(db));
+      }
+
+      // Forwarding check mode (owner only): 'log' (off, default) keeps
+      // every mail; 'enforce' (on) drops non-exempt mail whose
+      // forwarding evidence does not match the shop. Stored in the
+      // settings table so it survives a restart.
+      if (path === '/api/admin/forwarding-check' && req.method === 'GET') {
+        return json(res, 200, { mode: await settings.getForwardingCheckMode(db) });
+      }
+      if (path === '/api/admin/forwarding-check' && req.method === 'POST') {
+        const body = await readBody(req).catch(() => ({}));
+        if (body.mode !== 'log' && body.mode !== 'enforce') return json(res, 400, { error: 'mode must be log or enforce' });
+        return json(res, 200, { mode: await settings.setForwardingCheckMode(db, body.mode) });
       }
 
       const block = path.match(/^\/api\/admin\/customers\/([0-9a-f-]{36})\/(block|unblock)$/);

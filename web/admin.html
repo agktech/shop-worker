@@ -159,6 +159,17 @@
         </div>
       </section>
 
+      <section class="card">
+        <h2>Forwarding check</h2>
+        <p class="sub">Decides what happens to mail that did not come through a shop's Gmail forwarding.</p>
+        <div class="diag-actions">
+          <button class="btn btn-ghost" type="button" id="fwc-log">Log (off)</button>
+          <button class="btn btn-ghost" type="button" id="fwc-enforce">Enforce (on)</button>
+          <span class="diag-note" id="fwc-saved" style="display:none;">Saved.</span>
+        </div>
+        <p class="diag-meta" style="margin-top:12px;">Off (log, recommended): every mail is kept. A real order is never lost, but a fake order can get in. On (enforce): only mail that really came through the shop's Gmail is kept. Fake orders are blocked, but a real order could be lost if Gmail changes how it sends mail.</p>
+      </section>
+
       <footer>Shop Worker &middot; Owner dashboard &middot; Only the owner can open this page.</footer>
     </div>
   </main>
@@ -253,6 +264,31 @@
     rev.innerHTML = rows ? rows + '<div class="rev-row"><span>Total</span><b>$' + (stats.revenueCents / 100) + '</b></div>' : '<div class="rev-row"><span>No payments yet</span><b>$0</b></div>';
 
     loadDiag();
+    loadFwc();
+  }
+
+  var fwcMode = 'log';
+
+  function renderFwc(mode) {
+    fwcMode = mode;
+    S.el('fwc-log').className = 'btn ' + (mode === 'log' ? 'btn-teal' : 'btn-ghost');
+    S.el('fwc-enforce').className = 'btn ' + (mode === 'enforce' ? 'btn-teal' : 'btn-ghost');
+  }
+
+  async function loadFwc() {
+    var d;
+    try { d = await S.api('/api/admin/forwarding-check'); }
+    catch (e) { return; }
+    renderFwc(d.mode || 'log');
+  }
+
+  async function setFwc(mode) {
+    var d = await S.api('/api/admin/forwarding-check', { method: 'POST', body: { mode: mode } });
+    renderFwc(d.mode || mode);
+    var note = S.el('fwc-saved');
+    note.textContent = (d.mode || mode) === 'enforce' ? 'Saved — Enforce is on. Mail that fails the check is now dropped.' : 'Saved — Log is on. Every mail is kept.';
+    note.style.display = 'inline';
+    setTimeout(function () { note.style.display = 'none'; }, 4000);
   }
 
   var diagData = null;
@@ -334,6 +370,8 @@
   S.el('signin-btn').addEventListener('click', function () { window.location.href = S.API + '/api/auth/google'; });
   S.el('diag-copy').addEventListener('click', copyDiag);
   S.el('diag-refresh').addEventListener('click', function () { loadDiag(); });
+  S.el('fwc-log').addEventListener('click', function () { setFwc('log'); });
+  S.el('fwc-enforce').addEventListener('click', function () { setFwc('enforce'); });
   load();
 })();
 </script>

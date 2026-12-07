@@ -20,6 +20,7 @@
 const crypto = require('node:crypto');
 const config = require('./config');
 const forwarding = require('./forwarding');
+const settings = require('./settings');
 const diag = require('./diagnostics');
 
 // Constant-time compare, so a wrong secret costs the same time as a right one.
@@ -92,7 +93,9 @@ async function processInbound(db, body) {
     const isOwnMail = from.toLowerCase() === config.fromAddress.toLowerCase()
       || (headerFromAddr && headerFromAddr === config.fromAddress.toLowerCase());
     const exempt = isConf || isOwnMail;
-    const mode = config.forwardingCheckMode === 'enforce' ? 'enforce' : 'log';
+    // The mode lives in the settings table (owner toggle) so it survives
+    // a restart; the env var is only the fallback when no row exists.
+    const mode = await settings.getForwardingCheckMode(db);
     const check = exempt
       ? { verdict: 'exempt', matchedBy: null, reason: isConf ? 'gmail confirmation mail' : 'own test mail' }
       : forwarding.checkForwardingEvidence(evidence, customer.email);
