@@ -65,6 +65,12 @@ async function runSummaryForCustomer(customer, { manual = false, deps = DEFAULT_
         id: `in-${r.id}`, from: r.from_addr || '', subject: r.subject || '',
         date: r.received_at, body: r.body_text || '', listUnsubscribe: false,
       };
+      // Safety net for our own summary email (subject "Your shop summary — ..."):
+      // it comes back through Gmail forwarding and its body lists the orders.
+      // Gemini would read it and save the same orders again with today's date.
+      // Skip it here (the row is still marked processed below). The primary
+      // guard is inbound.js, which marks it processed on arrival.
+      if (String(r.subject || '').toLowerCase().startsWith('your shop summary')) continue;
       if (!deps.extract.isObviousBulk(m)) messages.push(m);
     }
   } else {

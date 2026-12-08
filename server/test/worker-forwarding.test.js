@@ -112,6 +112,38 @@ test('forwarding with own key: summary saved, rows marked processed, sent via se
   assert.equal(confirmed.params[5], 240);
 });
 
+test('forwarding: own summary email is skipped, its orders are not re-saved', async () => {
+  // The summary email comes back through Gmail forwarding. Its body lists
+  // the orders, so without this skip Gemini would read it and save the
+  // same orders again with today's date (8 Dec 2026 duplicates).
+  const summaryRow = {
+    id: 'row-summary', from_addr: 'asifgkazi+caf_=shop-aaa111bbb2=orders.agktechhub.com@gmail.com',
+    subject: 'Your shop summary — 2 new orders. 0 questions with no reply.',
+    body_text: '2 new orders. 0 questions with no reply.\n\nTest Buyer, 2 x Blue Notebook with design, 120.\n\n— Shop Worker',
+    received_at: new Date(),
+  };
+  const db = makeDb([inboundRow('row-1'), summaryRow]);
+  const prompts = [];
+  const sent = [];
+  const deps = {
+    db, gmail: neverGmail,
+    gemini: { async generate(key, prompt) { prompts.push(prompt); return { text: GEMINI_REPLY, tokens: 123 }; } },
+    extract, limits, sheets: neverSheets,
+    send: { async sendSummary(customer, msg) { sent.push({ customer, msg }); } },
+  };
+  const customer = baseCustomer({ gemini_key: encrypt(config.encryptionKey, 'shop-own-key') });
+  const out = await worker.runSummaryForCustomer(customer, { deps });
+  assert.equal(out.ok, true);
+  // The prompt Gemini saw must not contain the summary email's body.
+  assert.equal(prompts.length, 1);
+  assert.equal(prompts[0].includes('2 x Blue Notebook with design'), false, 'summary email body must not reach Gemini');
+  // The summary email row is still marked processed (so it is never re-read),
+  // together with the real order row.
+  const marked = db.calls.find((c) => /UPDATE incoming_messages SET processed=TRUE/.test(c.sql));
+  assert.ok(marked, 'rows marked processed after success');
+  assert.deepEqual(marked.params[1], ['row-1', 'row-summary']);
+});
+
 test('forwarding with no new mail: empty result, no summary saved', async () => {
   const db = makeDb([]);
   const deps = {

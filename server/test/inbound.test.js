@@ -84,6 +84,29 @@ test('confirmation mail: code is saved on the customer and the row is processed 
   assert.equal(ins.params[6], true);
 });
 
+test('own summary email: stored processed at once, never fed to Gemini', async () => {
+  // The summary email comes back through Gmail forwarding (the shop
+  // forwards ALL mail, including the summary we sent). Its body lists the
+  // orders, so Gemini would read it and save the same orders again with
+  // today's date — a self-feeding duplicate loop (8 Dec 2026: the Blue
+  // Notebook and Elementor orders each appeared twice). The from address
+  // is the Gmail forwarding envelope, not our sender, so the match is on
+  // the subject we set in worker.js.
+  const db = makeDb('shop-aaa111bbb2@orders.agktechhub.com');
+  const out = await inbound.processInbound(db, {
+    to: 'shop-aaa111bbb2@orders.agktechhub.com',
+    from: 'asifgkazi+caf_=shop-aaa111bbb2=orders.agktechhub.com@gmail.com',
+    subject: 'Your shop summary — 2 new orders. 0 questions with no reply.',
+    date: '', text: '2 new orders. 0 questions with no reply.\n\nTest Buyer, 2 x Blue Notebook with design, 120.\n\n— Shop Worker',
+  });
+  assert.equal(out.ok, true);
+  assert.equal(out.confirmation, false);
+  const ins = db.calls.find((c) => /INSERT INTO incoming_messages/.test(c.sql));
+  assert.ok(ins, 'insert ran');
+  assert.equal(ins.params[5], true, 'own summary mail is processed at once, never fed to Gemini');
+  assert.equal(ins.params[6], false, 'it is not a confirmation mail');
+});
+
 // A realistic Gmail forwarding-confirmation body (plain text, as posted
 // by the Cloudflare Worker). Same body as forwarding.test.js — the test
 // files run independently.

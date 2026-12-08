@@ -110,6 +110,15 @@ async function processInbound(db, body) {
       return { ok: true, dropped: true, reason: 'forwarding check failed', forwardingVerdict: check.verdict };
     }
     const isConfirmation = isConf;
+    // Our own summary email comes back through Gmail forwarding (the shop
+    // forwards ALL mail, including the summary we sent). Its body lists the
+    // orders, so Gemini would read it and save the same orders again with
+    // today's date — a self-feeding duplicate loop. Mark it processed on
+    // arrival, like confirmation mail, so the summary never sees it.
+    // The from address is the Gmail forwarding envelope (not our sender),
+    // so match on the subject we set in worker.js, not on the sender.
+    const isOwnSummary = String(subject || '').toLowerCase().startsWith('your shop summary');
+    const processedOnArrival = isConfirmation || isOwnSummary;
     // Gmail's confirmation mail carries a verification LINK and no code;
     // another provider's mail may carry a code instead. Save whichever
     // the mail actually has — never a number guessed from a link.
@@ -123,7 +132,7 @@ async function processInbound(db, body) {
       `INSERT INTO incoming_messages (customer_id, from_addr, subject, body_text, received_at, gmail_message_id, processed, is_confirmation,
          envelope_from, return_path, x_forwarded_for, received_first, auth_results, fwd_verdict)
        VALUES ($1,$2,$3,$4,$5,NULL,$6,$7,$8,$9,$10,$11,$12,$13)`,
-      [customer.id, from.slice(0, 500), subject.slice(0, 500), text.slice(0, 20000), when, isConfirmation, isConfirmation,
+      [customer.id, from.slice(0, 500), subject.slice(0, 500), text.slice(0, 20000), when, processedOnArrival, isConfirmation,
        evidence.envelopeFrom.slice(0, 500), evidence.returnPath.slice(0, 500),
        evidence.xForwardedFor.slice(0, 500), evidence.receivedFirst.slice(0, 1000),
        evidence.authResults.slice(0, 1000), check.verdict],
