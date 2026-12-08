@@ -14,6 +14,8 @@ function fakeDb() {
       if (/last_mail_at/.test(sql)) {
         return { rows: [{
           email: 'shopowner@gmail.com',
+          shop_name: 'Test Shop',
+          name: 'Shop Owner',
           forwarding_address: 'shop-aaa111bbb2@orders.agktechhub.com',
           forwarding_verified_at: '2026-12-05T18:00:00.000Z',
           last_mail_at: '2026-12-07T07:37:23.000Z',
@@ -76,6 +78,8 @@ test('getDiagnostics: counts, buffer, drops, shops and recent mail in one payloa
   assert.deepEqual(out.drops, { 'no shop address': 1 });
   assert.equal(out.shops.length, 1);
   assert.equal(out.shops[0].email, 'shopowner@gmail.com');
+  assert.equal(out.shops[0].shop_name, 'Test Shop', 'shop name flows through for the admin page');
+  assert.equal(out.shops[0].name, 'Shop Owner', 'Google profile name flows through as the fallback');
   assert.equal(out.shops[0].last_verdict, 'exempt');
   assert.equal(out.recentMail.length, 1);
   assert.equal(out.recentMail[0].subject, 'New order#1004');

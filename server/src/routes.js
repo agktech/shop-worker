@@ -496,7 +496,7 @@ async function handle(req, res) {
 
       if (path === '/api/admin/customers' && req.method === 'GET') {
         const { rows } = await db.query(
-          `SELECT c.id, c.email, c.shop_name, c.plan_id, c.status, c.created_at, c.gmail_connected, c.gmail_expires_at,
+          `SELECT c.id, c.email, c.name, c.shop_name, c.plan_id, c.status, c.created_at, c.gmail_connected, c.gmail_expires_at,
                   c.trial_ends_at, c.intake_mode, c.forwarding_address, COALESCE(t.summaries_count,0) AS month_summaries,
                   COALESCE(t.tokens_used,0) AS month_tokens
              FROM customers c
@@ -512,13 +512,13 @@ async function handle(req, res) {
         const paying = await db.query(`SELECT plan_id, COUNT(*)::int AS n FROM customers WHERE status='active' GROUP BY plan_id`);
         const monthSum = await db.query(`SELECT COALESCE(SUM(summaries_count),0)::int AS n FROM tokens WHERE month=$1`, [limits.monthKey()]);
         const attention = await db.query(
-          `SELECT email, shop_name, plan_id, trial_ends_at, gmail_expires_at, FALSE AS forwarding_stale FROM customers
+          `SELECT email, name, shop_name, plan_id, trial_ends_at, gmail_expires_at, FALSE AS forwarding_stale FROM customers
             WHERE status IN ('trial','active') AND (trial_ends_at <= now() + interval '2 days' OR gmail_expires_at <= now() + interval '2 days')`,
         );
         // Forwarding shops whose mail stopped: verified once, but nothing
         // arrived for 3 days — their forwarding rule may be broken.
         const fwdStale = await db.query(
-          `SELECT email, shop_name, plan_id, trial_ends_at, NULL AS gmail_expires_at, TRUE AS forwarding_stale
+          `SELECT email, name, shop_name, plan_id, trial_ends_at, NULL AS gmail_expires_at, TRUE AS forwarding_stale
              FROM customers c
             WHERE c.intake_mode='forwarding' AND c.status IN ('trial','active')
               AND c.forwarding_verified_at IS NOT NULL

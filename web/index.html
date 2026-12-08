@@ -68,9 +68,12 @@
   .bar i { display: block; height: 100%; width: 0; background: #0d9488; border-radius: 999px; }
   .bar-label { font-size: 12px; color: #64748b; margin-top: 7px; }
   table { width: 100%; border-collapse: collapse; margin-top: 6px; }
-  th { text-align: left; font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px; padding: 10px 8px; border-bottom: 1px solid #e2e8f0; }
-  td { font-size: 14px; padding: 13px 8px; border-bottom: 1px solid #f1f5f9; }
+  th { text-align: left; font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px; padding: 7px 8px; border-bottom: 1px solid #e2e8f0; }
+  td { font-size: 13px; padding: 7px 8px; border-bottom: 1px solid #f1f5f9; }
   tr:last-child td { border-bottom: none; }
+  /* Order book: zebra stripes (dark/light, dark/light) so the eye can
+     follow one line to the next without losing its place. */
+  #orders-body tr:nth-child(even) { background: #f1f5f9; }
   .pill { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 4px 10px; white-space: nowrap; }
   .pill-new { background: #ccfbf1; color: #0f766e; }
   .pill-proc { background: #fef3c7; color: #92400e; }

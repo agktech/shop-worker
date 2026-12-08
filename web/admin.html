@@ -114,8 +114,8 @@
         <p class="sub">Block stops their summaries at once. Unblock starts them again.</p>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Shop</th><th>Gmail</th><th>Way</th><th>Plan</th><th>Summaries</th><th>Tokens</th><th>Gmail left</th><th>Status</th><th></th></tr></thead>
-            <tbody id="customers-body"><tr><td colspan="9">No customers yet.</td></tr></tbody>
+            <thead><tr><th>Shop</th><th>Way</th><th>Plan</th><th>Summaries</th><th>Tokens</th><th>Gmail left</th><th>Status</th><th></th></tr></thead>
+            <tbody id="customers-body"><tr><td colspan="8">No customers yet.</td></tr></tbody>
           </table>
         </div>
       </section>
@@ -226,7 +226,7 @@
         var way = c.intake_mode === 'forwarding'
           ? '<span title="' + S.esc(c.forwarding_address || '') + '">Forwarding</span>'
           : 'Google';
-        return '<tr' + (blocked ? ' class="blocked-row"' : '') + '><td><b>' + S.esc(c.shop_name || c.email) + '</b></td><td>' + S.esc(c.email) + '</td><td>' + way + '</td><td>' + S.esc(c.plan_id) + '</td><td>' + c.month_summaries + ' / ' + cap + '</td><td>' + Number(c.month_tokens || 0).toLocaleString() + '</td><td>' + (days === null || days === undefined ? '—' : days + ' days') + '</td><td><span class="pill ' + pill[0] + '">' + pill[1] + '</span></td><td>' + (blocked
+        return '<tr' + (blocked ? ' class="blocked-row"' : '') + '><td><b>' + S.esc(c.shop_name || c.name || c.email) + '</b><br><span style="color:#64748b;font-size:12px;">' + S.esc(c.email) + '</span></td><td>' + way + '</td><td>' + S.esc(c.plan_id) + '</td><td>' + c.month_summaries + ' / ' + cap + '</td><td>' + Number(c.month_tokens || 0).toLocaleString() + '</td><td>' + (days === null || days === undefined ? '—' : days + ' days') + '</td><td><span class="pill ' + pill[0] + '">' + pill[1] + '</span></td><td>' + (blocked
           ? '<button class="btn btn-unblock" type="button" data-unblock="' + c.id + '">Unblock</button>'
           : '<button class="btn btn-block" type="button" data-block="' + c.id + '">Block</button>') + '</td></tr>';
       }).join('');
@@ -250,7 +250,7 @@
       ? att.map(function (a) {
           var msg = a.forwarding_stale ? 'Forwarding mail stopped (no mail in 3 days).'
             : (a.gmail_expires_at && new Date(a.gmail_expires_at) < new Date(Date.now() + 2 * 86400000) ? 'Gmail expires soon.' : 'Trial ends soon.');
-          return S.esc(a.shop_name || a.email) + ' — ' + msg;
+          return S.esc(a.shop_name || a.name || a.email) + ' — ' + msg;
         }).join('<br>')
       : 'Nothing needs attention.';
 
@@ -323,7 +323,7 @@
       : 'No inbound mail yet in this server run.';
     var shops = d.shops || [];
     S.el('diag-shops').innerHTML = shops.length ? shops.map(function (s) {
-      return '<tr><td><b>' + S.esc(s.email) + '</b></td><td>' + S.esc(s.forwarding_address || '—') + '</td><td>' + S.esc(fmtTime(s.last_mail_at)) + '</td><td>' + S.esc(s.last_verdict || '—') + '</td></tr>';
+      return '<tr><td><b>' + S.esc(s.shop_name || s.name || s.email) + '</b><br><span style="color:#64748b;font-size:12px;">' + S.esc(s.email) + '</span></td><td>' + S.esc(s.forwarding_address || '—') + '</td><td>' + S.esc(fmtTime(s.last_mail_at)) + '</td><td>' + S.esc(s.last_verdict || '—') + '</td></tr>';
     }).join('') : '<tr><td colspan="4">No customers yet.</td></tr>';
     var mail = d.recentMail || [];
     S.el('diag-mail').innerHTML = mail.length ? mail.map(function (m) {

@@ -40,7 +40,7 @@ async function getDiagnostics(db) {
     [today],
   );
   const shops = await db.query(
-    `SELECT c.email, c.forwarding_address, c.forwarding_verified_at,
+    `SELECT c.email, c.shop_name, c.name, c.forwarding_address, c.forwarding_verified_at,
             (SELECT MAX(received_at) FROM incoming_messages m WHERE m.customer_id=c.id) AS last_mail_at,
             (SELECT fwd_verdict FROM incoming_messages m WHERE m.customer_id=c.id ORDER BY received_at DESC LIMIT 1) AS last_verdict
        FROM customers c ORDER BY c.created_at DESC`,
