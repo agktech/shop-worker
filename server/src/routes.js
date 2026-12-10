@@ -89,6 +89,9 @@ function publicCustomer(c) {
     businessType: c.business_type, plan: c.plan_id, status: c.status,
     trialEndsAt: c.trial_ends_at, autoEnabled: c.auto_enabled,
     paidUntil: c.paid_until || null, graceUntil: c.grace_until || null,
+    // Payment email: the email the shop pays with on Gumroad, which may
+    // differ from the sign-in email. NULL means "use the sign-in email".
+    paymentEmail: c.payment_email || null,
     checkIntervalMinutes: c.check_interval_minutes,
     tokenLimitMonthly: c.token_limit_monthly,
     gmailConnected: c.gmail_connected,
@@ -452,6 +455,36 @@ async function handle(req, res) {
         forwardingAddress: customer.forwarding_address || null,
         forwardingVerifiedAt: customer.forwarding_verified_at || null,
         forwardingLastMailAt: fwd.lastMailAt, forwardingStale: fwd.stale,
+        paymentEmail: customer.payment_email || null,
+      });
+    }
+
+    // ---- Payment email (signed-in shop only) ----
+    // The email the shop pays with on Gumroad. It may differ from the
+    // email they signed in with — saving it here means a Gumroad sale
+    // with that email turns on their plan by itself. Saving it also
+    // links a payment they already made with that email, so a shop who
+    // paid with a different email does not lose access when the trial
+    // ends. An empty value clears it (back to the sign-in email).
+    // The row updated is always the signed-in shop's own — a shop can
+    // never set another shop's payment email.
+    if (path === '/api/settings/payment-email' && req.method === 'POST') {
+      const body = await readBody(req).catch(() => ({}));
+      const parsed = payments.parsePaymentEmail(body.payment_email ?? body.paymentEmail);
+      if (parsed === false) return json(res, 400, { error: 'enter a real email address' });
+      await db.query(
+        `UPDATE customers SET payment_email=$1, updated_at=now() WHERE id=$2`, [parsed, customer.id],
+      );
+      let linked = null;
+      if (parsed) {
+        const result = await payments.linkUnmatchedByEmail(db, customer, parsed);
+        if (result.linked) linked = result;
+      }
+      return json(res, 200, {
+        ok: true, paymentEmail: parsed,
+        linked: Boolean(linked),
+        planId: linked ? linked.planId : null,
+        billingCycle: linked ? linked.billingCycle : null,
       });
     }
 

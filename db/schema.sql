@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS customers (
   billing_cycle         TEXT NOT NULL DEFAULT 'monthly', -- monthly | yearly
   paid_until            TIMESTAMPTZ,   -- end of the paid period (Gumroad Ping sets it)
   grace_until           TIMESTAMPTZ,
+  payment_email         TEXT,          -- email the shop pays with on Gumroad; may differ from the sign-in email (10 Dec 2026). The Ping matches either email.
   auto_enabled          BOOLEAN NOT NULL DEFAULT TRUE,
   check_interval_minutes INTEGER NOT NULL DEFAULT 360,
   token_limit_monthly   INTEGER NOT NULL DEFAULT 1000000,

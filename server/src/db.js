@@ -53,6 +53,10 @@ async function migrate() {
   // paid_until marks the end of the paid period; grace_until is the
   // grace after it (monthly 3 days, yearly 1 month).
   await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS paid_until TIMESTAMPTZ`).catch(() => {});
+  // Payment email (added 10 Dec 2026): the email the shop pays with on
+  // Gumroad, which may differ from the sign-in email. The Ping matches
+  // either email; NULL means "use the sign-in email".
+  await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS payment_email TEXT`).catch(() => {});
   // Gmail forwarding-check columns (added 5 Dec 2026): the live table
   // predates them, so add them here too (same pattern as above).
   await p.query(`ALTER TABLE incoming_messages ADD COLUMN IF NOT EXISTS envelope_from TEXT`).catch(() => {});

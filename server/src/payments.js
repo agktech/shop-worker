@@ -40,6 +40,25 @@ function planForPrice(priceCents) {
   return PRICE_TO_PLAN[n] || null;
 }
 
+// --- Payment email (10 Dec 2026) ---
+// A shop can pay on Gumroad with a DIFFERENT email from the one they
+// signed in with. If the Ping only matched the sign-in email, that
+// shop would pay and still lose access when the trial ends — the plan
+// would never turn on. So each shop can save a payment email, and the
+// Ping matches either one.
+//
+// parsePaymentEmail: the value a shop types in Settings.
+// - Empty / missing -> null (clear it: back to the sign-in email).
+// - A real-looking email -> trimmed + lowercased.
+// - Anything else -> false (the route answers 400).
+function parsePaymentEmail(value) {
+  if (value === undefined || value === null) return null;
+  const email = String(value).trim().toLowerCase();
+  if (!email) return null;
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return email;
+  return false;
+}
+
 // Grace after the paid period ends: monthly 3 days, yearly 1 month.
 function graceMsForCycle(cycle) {
   return cycle === 'yearly' ? 31 * 86400000 : 3 * 86400000;
@@ -185,12 +204,24 @@ async function handleSale(db, saleId, email, mapping, saleDate) {
   if (!mapping) {
     return { ok: true, action: 'unmatched', reason: 'unknown price — no plan matches' };
   }
-  const { rows } = await db.query(
+  // Match the buyer email to a shop: the sign-in email first, then the
+  // payment email the shop saved. If two shops could match (one shop's
+  // payment email is another shop's sign-in email), the sign-in match
+  // wins — it is the shop the payment was made as.
+  let customer = null;
+  const bySignin = await db.query(
     `SELECT id, email, status FROM customers WHERE LOWER(email)=$1`, [email],
   );
-  const customer = rows[0];
+  customer = bySignin.rows[0];
   if (!customer) {
-    // Never invent a customer from a payment. The owner links it by hand.
+    const byPayment = await db.query(
+      `SELECT id, email, status FROM customers WHERE LOWER(payment_email)=$1`, [email],
+    );
+    customer = byPayment.rows[0];
+  }
+  if (!customer) {
+    // Never invent a customer from a payment. The owner links it by hand,
+    // or the shop saves this email as their payment email and it links.
     return { ok: true, action: 'unmatched', reason: 'no shop with that email' };
   }
   if (customer.status === 'blocked') {
@@ -300,8 +331,33 @@ async function linkSale(db, saleId, customerId) {
   };
 }
 
+// A shop saved the email they paid with: link their NEWEST unmatched
+// sale with that email and turn on the plan. This covers "I already
+// paid with a different email" — the shop writes that email in
+// Settings and the plan turns on at once.
+// Only an unmatched sale counts: a matched sale is already linked, a
+// refunded sale must never turn a plan on, and a price with no plan
+// is never guessed. linkSale enforces all of that again, so this
+// function only finds the candidate and hands it over.
+async function linkUnmatchedByEmail(db, customer, email) {
+  if (!customer || customer.status === 'blocked') return { linked: false };
+  const norm = String(email || '').trim().toLowerCase();
+  if (!norm) return { linked: false };
+  const { rows } = await db.query(
+    `SELECT sale_id FROM gumroad_sales
+      WHERE event='sale' AND status='unmatched' AND LOWER(email)=$1
+      ORDER BY received_at DESC LIMIT 1`, [norm],
+  );
+  const sale = rows[0];
+  if (!sale) return { linked: false };
+  const result = await linkSale(db, sale.sale_id, customer.id);
+  if (!result.ok) return { linked: false, reason: result.reason };
+  return { linked: true, ...result };
+}
+
 module.exports = {
   PRICE_TO_PLAN, planForPrice, paidUntilFrom, graceUntilFrom, graceMsForCycle,
   parseSignatureHeader, verifySignature, parsePingBody, eventFor,
-  activateCustomer, processPing, listSales, linkSale, MAX_SKEW_SECONDS,
+  activateCustomer, processPing, listSales, linkSale, linkUnmatchedByEmail,
+  parsePaymentEmail, MAX_SKEW_SECONDS,
 };

@@ -27,6 +27,7 @@
   .btn.ghost { background: #fff; color: #12233a; border: 1px solid #e2e8f0; }
   .grace { margin-top: 22px; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 20px; font-size: 14px; line-height: 1.7; }
   .grace b { color: #0f766e; }
+  .pay-note { text-align: center; color: #0f766e; font-size: 14px; font-weight: 600; margin-top: 14px; line-height: 1.6; }
   footer { text-align: center; margin-top: 26px; font-size: 13px; color: #94a3b8; }
   footer a { color: #64748b; font-weight: 600; text-decoration: none; }
   @media (max-width: 760px) { .plans { grid-template-columns: 1fr; } }
@@ -37,6 +38,10 @@
   <a class="btn" href="/" style="margin-top:0;margin-bottom:8px;display:inline-block;padding:12px 20px;">&larr; Back to Dashboard</a>
   <h1>Shop Worker — Plans</h1>
   <p class="sub">Your shop orders, organised automatically.<br>Start with a 7-day free trial. No card needed.<br>Prices in dollars. You pay in rupees at checkout — fixed rate 1 dollar = Rs 280, checked once a month.</p>
+  <!-- Pay with the right email (10 Dec 2026): a shop who pays on Gumroad with a
+       different email from their sign-in email would lose access when the trial
+       ends. This note tells them which email to pay with, so the plan keeps going. -->
+  <p class="pay-note">Pay with the same email you signed in with. That way your plan keeps going after your trial ends.</p>
 
   <div class="plans">
     <div class="plan">

@@ -246,3 +246,143 @@ test('webhook: no secret set accepts the ping unsigned (testing mode)', async ()
     config.gumroadPingSecret = savedSecret;
   }
 });
+
+// --- Payment email (POST /api/settings/payment-email) ---
+// Signed-in shop only: the row updated is always the session shop's
+// own — a shop can never set another shop's payment email. The deep
+// linking logic is tested in payments.test.js; here the route's own
+// decisions are checked: 401 without a session, 400 for a bad email,
+// the update targets the session shop, and the link result passes through.
+
+const db = require('../src/db');
+const { signSession } = require('../src/crypto');
+config.sessionSecret = 'test-session-secret';
+
+function sessionCookie(sub) {
+  return `sw_session=${signSession('test-session-secret', { sub, email: 'shop@gmail.com', exp: Math.floor(Date.now() / 1000) + 3600 })}`;
+}
+
+function mockPaymentEmailReq({ cookie, body = '{}' } = {}) {
+  const req = new EventEmitter();
+  req.method = 'POST';
+  req.url = '/api/settings/payment-email';
+  req.headers = {};
+  if (cookie) req.headers.cookie = cookie;
+  process.nextTick(() => {
+    if (body !== null) req.emit('data', body);
+    req.emit('end');
+  });
+  return req;
+}
+
+async function callPaymentEmail(opts) {
+  const req = mockPaymentEmailReq(opts);
+  const res = mockRes();
+  await routes.handle(req, res);
+  return res;
+}
+
+// Fake db.query for the session lookup + the payment-email update.
+// Anything else answers empty — the link step is stubbed at the
+// payments module, like the webhook tests stub processPing.
+function stubDb(queries) {
+  const orig = db.query;
+  db.query = async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('FROM customers WHERE id=$1')) {
+      return { rows: [{ id: 'c1', email: 'shop@gmail.com', status: 'trial' }] };
+    }
+    return { rows: [] };
+  };
+  return orig;
+}
+
+test('payment-email: no session is 401', async () => {
+  const res = await callPaymentEmail({ body: JSON.stringify({ payment_email: 'other@yahoo.com' }) });
+  assert.equal(res.status, 401);
+  assert.equal(res.body.error, 'sign in first');
+});
+
+test('payment-email: a bad email is 400 and nothing is saved or linked', async () => {
+  const queries = [];
+  const origQuery = stubDb(queries);
+  const origLink = payments.linkUnmatchedByEmail;
+  let linkCalled = false;
+  payments.linkUnmatchedByEmail = async () => { linkCalled = true; return { linked: false }; };
+  try {
+    const res = await callPaymentEmail({ cookie: sessionCookie('c1'), body: JSON.stringify({ payment_email: 'not-an-email' }) });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error, 'enter a real email address');
+    assert.equal(linkCalled, false, 'no linking attempted for a bad email');
+    assert.equal(queries.some((q) => q.sql.includes('UPDATE customers SET payment_email')), false, 'no update for a bad email');
+  } finally {
+    db.query = origQuery;
+    payments.linkUnmatchedByEmail = origLink;
+  }
+});
+
+test('payment-email: a good email saves to the session shop only and links when a sale is waiting', async () => {
+  const queries = [];
+  const origQuery = stubDb(queries);
+  const origLink = payments.linkUnmatchedByEmail;
+  payments.linkUnmatchedByEmail = async (dbArg, customer, email) => {
+    assert.equal(customer.id, 'c1', 'linking uses the session shop');
+    assert.equal(email, 'other@yahoo.com');
+    return { linked: true, action: 'activated', planId: 'regular', billingCycle: 'monthly' };
+  };
+  try {
+    const res = await callPaymentEmail({ cookie: sessionCookie('c1'), body: JSON.stringify({ payment_email: 'Other@Yahoo.com' }) });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.ok, true);
+    assert.equal(res.body.paymentEmail, 'other@yahoo.com', 'saved lowercased');
+    assert.equal(res.body.linked, true);
+    assert.equal(res.body.planId, 'regular');
+    assert.equal(res.body.billingCycle, 'monthly');
+    const update = queries.find((q) => q.sql.includes('UPDATE customers SET payment_email'));
+    assert.ok(update, 'the payment email was saved');
+    assert.deepEqual(update.params, ['other@yahoo.com', 'c1'], 'saved on the session shop row only — never another shop');
+  } finally {
+    db.query = origQuery;
+    payments.linkUnmatchedByEmail = origLink;
+  }
+});
+
+test('payment-email: no waiting sale still saves the email and says linked false', async () => {
+  const queries = [];
+  const origQuery = stubDb(queries);
+  const origLink = payments.linkUnmatchedByEmail;
+  payments.linkUnmatchedByEmail = async () => ({ linked: false });
+  try {
+    const res = await callPaymentEmail({ cookie: sessionCookie('c1'), body: JSON.stringify({ payment_email: 'other@yahoo.com' }) });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.ok, true);
+    assert.equal(res.body.paymentEmail, 'other@yahoo.com');
+    assert.equal(res.body.linked, false);
+    assert.equal(res.body.planId, null);
+    assert.ok(queries.find((q) => q.sql.includes('UPDATE customers SET payment_email')), 'the email was still saved');
+  } finally {
+    db.query = origQuery;
+    payments.linkUnmatchedByEmail = origLink;
+  }
+});
+
+test('payment-email: an empty value clears the email and never links', async () => {
+  const queries = [];
+  const origQuery = stubDb(queries);
+  const origLink = payments.linkUnmatchedByEmail;
+  let linkCalled = false;
+  payments.linkUnmatchedByEmail = async () => { linkCalled = true; return { linked: false }; };
+  try {
+    const res = await callPaymentEmail({ cookie: sessionCookie('c1'), body: JSON.stringify({ payment_email: '' }) });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.ok, true);
+    assert.equal(res.body.paymentEmail, null, 'cleared — back to the sign-in email');
+    assert.equal(res.body.linked, false);
+    assert.equal(linkCalled, false, 'nothing to link when the email is cleared');
+    const update = queries.find((q) => q.sql.includes('UPDATE customers SET payment_email'));
+    assert.deepEqual(update.params, [null, 'c1']);
+  } finally {
+    db.query = origQuery;
+    payments.linkUnmatchedByEmail = origLink;
+  }
+});

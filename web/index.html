@@ -159,6 +159,10 @@
       <a href="/admin.html" id="nav-admin" style="display:none;">Owner dashboard</a>
     </nav>
     <div class="side-card" id="plan-card" style="display:none;"><b>…</b><p>…</p></div>
+    <!-- Pay with the right email (10 Dec 2026): a shop who pays on Gumroad with a
+         different email from their sign-in email would lose access when the trial
+         ends. This note tells them which email to pay with, so the plan keeps going. -->
+    <p id="pay-note" style="display:none;font-size:13px;line-height:1.6;color:#64748b;margin:10px 2px 0;"></p>
   </aside>
   <main>
     <!-- Sign-in view -->
@@ -186,6 +190,11 @@
       <header>
         <h1 id="shop-title">Your shop</h1>
       </header>
+
+      <!-- Pay with the right email (10 Dec 2026): the same note as the
+           sidebar one, but in the main area so phone shops see it too —
+           the sidebar (and its note) is hidden on small screens. -->
+      <p id="pay-note-main" style="display:none;font-size:13px;line-height:1.6;color:#64748b;margin-top:8px;"></p>
 
       <div class="alert red" id="blocked-alert" style="display:none;">
         <div><b>Your account is blocked.</b><p id="blocked-text">Contact us to restart it.</p></div>
@@ -383,6 +392,12 @@
           <small id="timer-help">Type any time in minutes, or tap a button above, then Save settings. Fastest check on your plan: <span id="timer-min">30</span> minutes. Longest: 24 hours (1440 minutes). Longer gaps make your free summaries last longer.</small>
         </div>
         <div class="field"><label>Monthly token limit</label><input id="set-tokens" type="number" min="1000" step="1000"><small>Your Gemini key limit for the month. Default 1,000,000.</small></div>
+        <!-- Payment email (10 Dec 2026): the email the shop pays with on Gumroad.
+             It may differ from the sign-in email — saving it here means a Gumroad
+             sale with that email turns on the plan by itself, even if the shop
+             already paid with it. -->
+        <div class="field"><label>Payment email</label><input id="set-pay-email" type="email" placeholder="The email you pay with on Gumroad"><small>The email you use to pay on Gumroad. If it is different from the email you signed in with, write it here so your plan turns on by itself.</small>
+        <p style="margin-top:8px;"><button class="btn btn-teal" id="save-pay-email" type="button">Save payment email</button> <span class="note" id="pay-email-note"></span></p></div>
         
         <p style="margin-top:14px;"><button class="btn btn-teal" id="save-settings" type="button">Save settings</button> <span class="note" id="settings-note"></span></p>
       </section>
@@ -477,6 +492,24 @@
     }
     S.el('plan-card').style.display = 'block';
     S.el('plan-card').innerHTML = '<b>' + S.esc(c.plan.charAt(0).toUpperCase() + c.plan.slice(1)) + ' plan</b><p>' + (c.plan === 'regular' ? '$18 a month<br>100 summaries a month' : c.plan === 'plus' ? '$36 a month<br>200 summaries a month' : '20 summaries in 7 days' + (trialLeft ? '<br>' + trialLeft : '')) + '</p>';
+    // Pay with the right email: on trial, tell the shop which email to
+    // pay with, so the plan keeps going after the trial ends. If they
+    // saved a different payment email, name it. Shown twice: under the
+    // plan card (desktop sidebar) and in the main area (phones — the
+    // sidebar is hidden on small screens).
+    var payNoteText = '';
+    if (c.plan === 'trial') {
+      var pe = (c.paymentEmail || '').trim();
+      payNoteText = (pe && pe.toLowerCase() !== (c.email || '').toLowerCase())
+        ? 'Pay with ' + pe + '. That way your plan keeps going after your trial ends.'
+        : 'Pay with the same email you signed in with. That way your plan keeps going after your trial ends.';
+    }
+    var payNote = S.el('pay-note');
+    payNote.style.display = payNoteText ? 'block' : 'none';
+    payNote.textContent = payNoteText;
+    var payNoteMain = S.el('pay-note-main');
+    payNoteMain.style.display = payNoteText ? 'block' : 'none';
+    payNoteMain.textContent = payNoteText;
     S.el('gemini-key-note').textContent = c.hasGeminiKey
       ? 'Gemini key: saved on server ✓ — a free Gemini key, pasted once in Settings. Every summary shows its own token count, so you always see what your key is used for.'
       : (c.intakeMode === 'forwarding'
@@ -614,6 +647,7 @@
     S.el('set-timer').min = planMin(c.plan);
     S.el('timer-min').textContent = String(planMin(c.plan));
     S.el('set-tokens').value = c.tokenLimitMonthly || 1000000;
+    S.el('set-pay-email').value = c.paymentEmail || '';
 
     // Setup checklist (Settings): Gmail, Gemini key, Orders.
     renderSetup(data);
@@ -773,6 +807,21 @@
       S.el('set-key').value = '';
       load();
     } catch (e) { S.el('settings-note').textContent = 'Could not save: ' + e.message; }
+  });
+  // Payment email: save the email the shop pays with on Gumroad. If a
+  // payment with that email is already waiting, the server links it and
+  // the plan turns on at once.
+  S.el('save-pay-email').addEventListener('click', async function () {
+    var note = S.el('pay-email-note');
+    var val = S.el('set-pay-email').value.trim();
+    note.textContent = 'Saving…';
+    try {
+      var r = await S.api('/api/settings/payment-email', { method: 'POST', body: { payment_email: val } });
+      if (r.linked) note.textContent = 'Your payment is now linked. Your plan is on.';
+      else if (val) note.textContent = 'Saved.';
+      else note.textContent = 'Cleared — your plan will use your sign-in email.';
+      load();
+    } catch (e) { note.textContent = 'Could not save: ' + e.message; }
   });
 
       // Forwarding way buttons.

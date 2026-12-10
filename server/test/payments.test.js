@@ -34,6 +34,19 @@ function fakeDb() {
         const rows = db.sales.filter((s) => s.sale_id === params[0] && s.event === 'refund');
         return { rows: rows.map((s) => ({ sale_id: s.sale_id })) };
       }
+      // Newest unmatched sale for one buyer email (linkUnmatchedByEmail).
+      // This check comes before the LOWER(email) customer check below:
+      // the query contains LOWER(email) too, but it is about sales.
+      if (sql.includes("status='unmatched'")) {
+        const matches = db.sales
+          .filter((s) => s.event === 'sale' && s.status === 'unmatched' && s.email.toLowerCase() === params[0])
+          .sort((a, b) => b.received_at - a.received_at);
+        return { rows: matches.length ? [{ sale_id: matches[0].sale_id }] : [] };
+      }
+      if (sql.includes('LOWER(payment_email)')) {
+        const c = db.customers.find((x) => (x.payment_email || '').toLowerCase() === params[0]);
+        return { rows: c ? [{ id: c.id, email: c.email, status: c.status }] : [] };
+      }
       if (sql.includes('LOWER(email)')) {
         const c = db.customers.find((x) => x.email.toLowerCase() === params[0]);
         return { rows: c ? [{ id: c.id, email: c.email, status: c.status }] : [] };
@@ -112,7 +125,7 @@ function addShop(db, over = {}) {
   const shop = {
     id: 'c1', email: 'shop@gmail.com', status: 'trial', plan_id: 'trial',
     billing_cycle: 'monthly', paid_until: null, grace_until: null,
-    shop_name: 'Test Shop', name: 'Shop Owner', ...over,
+    payment_email: null, shop_name: 'Test Shop', name: 'Shop Owner', ...over,
   };
   db.customers.push(shop);
   return shop;
@@ -381,4 +394,150 @@ test('listSales: newest first with the matched shop name', async () => {
   assert.equal(rows[1].shop_name, 'Test Shop', 'matched shop name flows through');
   assert.equal(rows[1].customer_email, 'shop@gmail.com');
   assert.equal(rows[0].shop_name, null, 'unmatched sale has no shop');
+});
+
+// --- payment email (10 Dec 2026) ---
+// A shop can pay on Gumroad with a different email from the one they
+// signed in with. The Ping matches either email, and saving the payment
+// email links a sale they already made with it.
+
+test('parsePaymentEmail: a real email is trimmed and lowercased, empty clears, junk fails', () => {
+  assert.equal(payments.parsePaymentEmail('Shop@Gmail.com'), 'shop@gmail.com');
+  assert.equal(payments.parsePaymentEmail('  other@yahoo.com  '), 'other@yahoo.com');
+  assert.equal(payments.parsePaymentEmail(''), null, 'empty clears it — back to the sign-in email');
+  assert.equal(payments.parsePaymentEmail('   '), null, 'spaces only clears it');
+  assert.equal(payments.parsePaymentEmail(null), null);
+  assert.equal(payments.parsePaymentEmail(undefined), null);
+  assert.equal(payments.parsePaymentEmail('not-an-email'), false);
+  assert.equal(payments.parsePaymentEmail('a@b'), false, 'no dot in the domain');
+  assert.equal(payments.parsePaymentEmail('a b@c.com'), false, 'spaces inside');
+  assert.equal(payments.parsePaymentEmail('@c.com'), false, 'nothing before @');
+});
+
+test('processPing sale: a sale matching only the saved payment email turns on the plan', async () => {
+  const db = fakeDb();
+  const shop = addShop(db, { payment_email: 'other@yahoo.com' });
+  const res = await payments.processPing(db, saleFields({ email: 'other@yahoo.com' }));
+  assert.equal(res.ok, true);
+  assert.equal(res.action, 'activated');
+  assert.equal(res.customerId, 'c1');
+  assert.equal(shop.plan_id, 'regular');
+  assert.equal(shop.status, 'active');
+});
+
+test('processPing sale: the sign-in email still works when a different payment email is saved', async () => {
+  const db = fakeDb();
+  const shop = addShop(db, { payment_email: 'other@yahoo.com' });
+  const res = await payments.processPing(db, saleFields());
+  assert.equal(res.action, 'activated');
+  assert.equal(res.customerId, 'c1');
+  assert.equal(shop.plan_id, 'regular');
+});
+
+test('processPing sale: matching neither email stays unmatched', async () => {
+  const db = fakeDb();
+  addShop(db, { payment_email: 'other@yahoo.com' });
+  const res = await payments.processPing(db, saleFields({ email: 'third@gmail.com' }));
+  assert.equal(res.action, 'unmatched');
+  assert.equal(db.sales[0].status, 'unmatched');
+});
+
+test('processPing sale: the payment-email match is case-insensitive', async () => {
+  const db = fakeDb();
+  addShop(db, { payment_email: 'Other@Yahoo.com' });
+  const res = await payments.processPing(db, saleFields({ email: 'OTHER@yahoo.com' }));
+  assert.equal(res.action, 'activated');
+  assert.equal(res.customerId, 'c1');
+});
+
+test('processPing sale: a sign-in match wins over another shop\'s payment email', async () => {
+  const db = fakeDb();
+  const a = addShop(db, { id: 'c1', email: 'shop@gmail.com', payment_email: 'shared@gmail.com' });
+  const b = addShop(db, { id: 'c2', email: 'shared@gmail.com' });
+  const res = await payments.processPing(db, saleFields({ email: 'shared@gmail.com' }));
+  assert.equal(res.customerId, 'c2', 'the shop that signed in with it gets the plan');
+  assert.equal(b.plan_id, 'regular');
+  assert.equal(a.plan_id, 'trial', 'the other shop is untouched');
+});
+
+test('processPing sale: a blocked shop is NOT activated through its payment email either', async () => {
+  const db = fakeDb();
+  const shop = addShop(db, { status: 'blocked', payment_email: 'other@yahoo.com' });
+  const res = await payments.processPing(db, saleFields({ email: 'other@yahoo.com' }));
+  assert.equal(res.action, 'unmatched');
+  assert.match(res.reason, /blocked/);
+  assert.equal(shop.plan_id, 'trial');
+});
+
+test('linkUnmatchedByEmail: saving the payment email links a prior unmatched sale and turns on the plan', async () => {
+  const db = fakeDb();
+  const shop = addShop(db);
+  await payments.processPing(db, saleFields({ email: 'other@yahoo.com' }));
+  assert.equal(db.sales[0].status, 'unmatched');
+  const res = await payments.linkUnmatchedByEmail(db, shop, 'other@yahoo.com');
+  assert.equal(res.linked, true);
+  assert.equal(res.planId, 'regular');
+  assert.equal(res.billingCycle, 'monthly');
+  assert.equal(shop.status, 'active');
+  assert.equal(db.sales[0].status, 'matched');
+  assert.equal(db.sales[0].customer_id, 'c1');
+});
+
+test('linkUnmatchedByEmail: no unmatched sale with that email links nothing', async () => {
+  const db = fakeDb();
+  const shop = addShop(db);
+  const res = await payments.linkUnmatchedByEmail(db, shop, 'other@yahoo.com');
+  assert.equal(res.linked, false);
+  assert.equal(shop.plan_id, 'trial');
+});
+
+test('linkUnmatchedByEmail: with several unmatched sales it links the newest one only', async () => {
+  const db = fakeDb();
+  const shop = addShop(db);
+  await payments.processPing(db, saleFields({ sale_id: 'sale-old', email: 'other@yahoo.com', price: '1800' }));
+  await payments.processPing(db, saleFields({ sale_id: 'sale-new', email: 'other@yahoo.com', price: '3600' }));
+  const res = await payments.linkUnmatchedByEmail(db, shop, 'other@yahoo.com');
+  assert.equal(res.linked, true);
+  assert.equal(res.planId, 'plus', 'the newest sale wins');
+  assert.equal(db.sales.find((s) => s.sale_id === 'sale-new').status, 'matched');
+  assert.equal(db.sales.find((s) => s.sale_id === 'sale-old').status, 'unmatched', 'the older one stays for the owner');
+});
+
+test('linkUnmatchedByEmail: an unmatched sale with an unknown price is not linked', async () => {
+  const db = fakeDb();
+  const shop = addShop(db);
+  await payments.processPing(db, saleFields({ email: 'other@yahoo.com', price: '9999' }));
+  const res = await payments.linkUnmatchedByEmail(db, shop, 'other@yahoo.com');
+  assert.equal(res.linked, false);
+  assert.equal(shop.plan_id, 'trial');
+  assert.equal(db.sales[0].status, 'unmatched');
+});
+
+test('linkUnmatchedByEmail: a refunded sale is never linked', async () => {
+  const db = fakeDb();
+  const shop = addShop(db);
+  await payments.processPing(db, saleFields({ refunded: 'true', email: 'other@yahoo.com' }));
+  await payments.processPing(db, saleFields({ email: 'other@yahoo.com' }));
+  assert.equal(db.sales.find((s) => s.event === 'sale').status, 'refunded');
+  const res = await payments.linkUnmatchedByEmail(db, shop, 'other@yahoo.com');
+  assert.equal(res.linked, false);
+  assert.equal(shop.plan_id, 'trial');
+});
+
+test('linkUnmatchedByEmail: a blocked shop links nothing', async () => {
+  const db = fakeDb();
+  const shop = addShop(db, { status: 'blocked' });
+  await payments.processPing(db, saleFields({ email: 'other@yahoo.com' }));
+  const res = await payments.linkUnmatchedByEmail(db, shop, 'other@yahoo.com');
+  assert.equal(res.linked, false);
+  assert.equal(shop.plan_id, 'trial');
+});
+
+test('linkUnmatchedByEmail: matching is case-insensitive', async () => {
+  const db = fakeDb();
+  const shop = addShop(db);
+  await payments.processPing(db, saleFields({ email: 'OTHER@yahoo.com' }));
+  const res = await payments.linkUnmatchedByEmail(db, shop, 'other@YAHOO.com');
+  assert.equal(res.linked, true);
+  assert.equal(shop.status, 'active');
 });
