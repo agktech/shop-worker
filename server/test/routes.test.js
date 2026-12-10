@@ -4,12 +4,15 @@
 // and Cloudflare retries the mail instead of silently losing it.
 const test = require('node:test');
 const assert = require('node:assert');
+const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const config = require('../src/config');
 const inbound = require('../src/inbound');
+const payments = require('../src/payments');
 const routes = require('../src/routes');
 
 config.inboundSecret = 'test-secret';
+config.gumroadPingSecret = 'test-ping-secret';
 
 // Minimal mock req: an EventEmitter that emits the body then 'end'.
 // Minimal mock res: captures status + parsed JSON body.
@@ -138,4 +141,108 @@ test('CORS: an OPTIONS preflight from an allowed Origin answers 204', async () =
   const res = await callWithOrigin('https://shopworker.agktechhub.com', 'OPTIONS');
   assert.equal(res.status, 204);
   assert.equal(res.headers['Access-Control-Allow-Origin'], 'https://shopworker.agktechhub.com');
+});
+
+// --- Gumroad webhook (POST /api/webhooks/gumroad) ---
+// No session needed — the Ping signature is the auth. These tests need
+// no database: the test ping returns before processPing, and the other
+// paths stub processPing the way the inbound tests stub processInbound.
+
+function signPing(secret, body, tSeconds) {
+  const t = tSeconds ?? Math.floor(Date.now() / 1000);
+  const v1 = crypto.createHmac('sha256', secret).update(`${t}.`).update(Buffer.from(body)).digest('hex');
+  return `t=${t},v1=${v1}`;
+}
+
+function mockWebhookReq({ body = '', signature } = {}) {
+  const req = new EventEmitter();
+  req.method = 'POST';
+  req.url = '/api/webhooks/gumroad';
+  req.headers = {};
+  if (signature !== undefined) req.headers['x-gumroad-signature'] = signature;
+  process.nextTick(() => {
+    if (body !== null) req.emit('data', body);
+    req.emit('end');
+  });
+  return req;
+}
+
+async function callWebhook(body, signature) {
+  const req = mockWebhookReq({ body, signature });
+  const res = mockRes();
+  await routes.handle(req, res);
+  return res;
+}
+
+test('webhook: bad signature is 401 and nothing else happens', async () => {
+  const body = 'sale_id=sale-1&email=shop%40gmail.com&price=1800';
+  const res = await callWebhook(body, signPing('wrong-secret', body));
+  assert.equal(res.status, 401);
+  assert.equal(res.body.error, 'bad signature');
+});
+
+test('webhook: no signature header at all is 401 when a secret is set', async () => {
+  const body = 'sale_id=sale-1&email=shop%40gmail.com&price=1800';
+  const res = await callWebhook(body, undefined);
+  assert.equal(res.status, 401);
+});
+
+test('webhook: a stale ping (older than 5 minutes) is 400', async () => {
+  const body = 'sale_id=sale-1&email=shop%40gmail.com&price=1800';
+  const stale = signPing('test-ping-secret', body, Math.floor(Date.now() / 1000) - 400);
+  const res = await callWebhook(body, stale);
+  assert.equal(res.status, 400);
+  assert.equal(res.body.error, 'stale ping');
+});
+
+test('webhook: Gumroad test ping is logged, answered 200, and turns nothing on', async () => {
+  const body = 'sale_id=test&email=shop%40gmail.com&price=1800&test=true';
+  const orig = payments.processPing;
+  let called = false;
+  payments.processPing = async () => { called = true; return { ok: true }; };
+  try {
+    const res = await callWebhook(body, signPing('test-ping-secret', body));
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body, { ok: true, test: true });
+    assert.equal(called, false, 'processPing was never called for a test ping');
+  } finally {
+    payments.processPing = orig;
+  }
+});
+
+test('webhook: a valid ping reaches processPing and its result is returned', async () => {
+  const body = 'sale_id=sale-1&email=shop%40gmail.com&price=1800';
+  const orig = payments.processPing;
+  payments.processPing = async () => ({ ok: true, action: 'activated', planId: 'regular' });
+  try {
+    const res = await callWebhook(body, signPing('test-ping-secret', body));
+    assert.equal(res.status, 200);
+    assert.equal(res.body.action, 'activated');
+    assert.equal(res.body.planId, 'regular');
+  } finally {
+    payments.processPing = orig;
+  }
+});
+
+test('webhook: a malformed ping (no sale_id/email) is 400, never a crash', async () => {
+  const body = 'sale_id=&email=';
+  const res = await callWebhook(body, signPing('test-ping-secret', body));
+  assert.equal(res.status, 400);
+  assert.equal(res.body.error, 'missing sale_id or email');
+});
+
+test('webhook: no secret set accepts the ping unsigned (testing mode)', async () => {
+  const body = 'sale_id=sale-1&email=shop%40gmail.com&price=1800';
+  const orig = payments.processPing;
+  const savedSecret = config.gumroadPingSecret;
+  payments.processPing = async () => ({ ok: true, action: 'activated' });
+  config.gumroadPingSecret = '';
+  try {
+    const res = await callWebhook(body, undefined);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.action, 'activated');
+  } finally {
+    payments.processPing = orig;
+    config.gumroadPingSecret = savedSecret;
+  }
 });

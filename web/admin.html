@@ -135,6 +135,17 @@
       </div>
 
       <section class="card">
+        <h2>Gumroad payments</h2>
+        <p class="sub">Sales, refunds and cancellations from Gumroad. A sale turns on the plan by itself. If the buyer email does not match a shop, link it here.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Buyer</th><th>Amount</th><th>Plan</th><th>Shop</th><th>Status</th><th></th></tr></thead>
+            <tbody id="payments-body"><tr><td colspan="7">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
         <h2>Diagnostics</h2>
         <p class="sub">If a mail goes missing, copy this and paste it to Muse — it shows what the server saw, so the cause is found in minutes.</p>
         <div class="diag-actions">
@@ -205,6 +216,7 @@
     var data = await S.api('/api/admin/customers');
     var stats = await S.api('/api/admin/stats');
     var list = data.customers || [];
+    customersList = list;
 
     var paying = 0, byPlan = {};
     list.forEach(function (c) { if (c.status === 'active') { paying++; byPlan[c.plan_id] = (byPlan[c.plan_id] || 0) + 1; } });
@@ -265,6 +277,56 @@
 
     loadDiag();
     loadFwc();
+    loadPayments();
+  }
+
+  var customersList = [];
+
+  async function loadPayments() {
+    var d;
+    try { d = await S.api('/api/admin/gumroad-sales'); }
+    catch (e) { S.el('payments-body').innerHTML = '<tr><td colspan="7">Payments could not be loaded.</td></tr>'; return; }
+    var sales = d.sales || [];
+    var body = S.el('payments-body');
+    if (!sales.length) { body.innerHTML = '<tr><td colspan="7">No payments yet.</td></tr>'; return; }
+    body.innerHTML = sales.map(function (s) {
+      var pill = s.status === 'matched' ? ['pill-active', 'Matched']
+        : s.status === 'unmatched' ? ['pill-limit', 'Needs link']
+        : s.status === 'refunded' ? ['pill-blocked', 'Refunded']
+        : ['pill-trial', 'Cancelled'];
+      var plan = s.plan_id ? S.esc(s.plan_id) + (s.billing_cycle ? ' · ' + S.esc(s.billing_cycle) : '') : '—';
+      var shop = s.shop_name || s.customer_name || s.customer_email || '—';
+      var amount = (s.price_cents === null || s.price_cents === undefined) ? '—' : '$' + (s.price_cents / 100);
+      var action = '';
+      if (s.status === 'unmatched' && s.event === 'sale') {
+        var opts = customersList.map(function (c) {
+          return '<option value="' + c.id + '">' + S.esc(c.shop_name || c.name || c.email) + ' (' + S.esc(c.email) + ')</option>';
+        }).join('');
+        // Stacked (select above button) so the table fits the card:
+        // side by side the cell was ~300px wide and the button was cut off.
+        action = '<div style="display:flex;flex-direction:column;gap:6px;align-items:flex-start;"><select style="font:inherit;font-size:12px;padding:6px;border:1px solid #e2e8f0;border-radius:8px;max-width:180px;">' + opts + '</select>'
+          + '<button class="btn btn-unblock" type="button" data-link-sale="' + S.esc(s.sale_id) + '">Link + activate</button></div>';
+      }
+      return '<tr><td>' + S.esc(fmtTime(s.received_at)) + '</td><td>' + S.esc(s.email) + '</td><td>' + amount + '</td><td>' + plan + '</td><td>' + S.esc(shop) + '</td><td><span class="pill ' + pill[0] + '">' + pill[1] + '</span></td><td style="white-space:normal;">' + action + '</td></tr>';
+    }).join('');
+    body.querySelectorAll('[data-link-sale]').forEach(function (b) {
+      b.addEventListener('click', async function () {
+        var sel = b.parentElement.querySelector('select');
+        var customerId = sel ? sel.value : '';
+        if (!customerId) return;
+        b.disabled = true;
+        b.textContent = 'Linking…';
+        try {
+          await S.api('/api/admin/gumroad-sales/' + encodeURIComponent(b.dataset.linkSale) + '/link', { method: 'POST', body: { customerId: customerId } });
+        } catch (e) {
+          alert('Could not link: ' + e.message);
+          b.disabled = false;
+          b.textContent = 'Link + activate';
+          return;
+        }
+        load();
+      });
+    });
   }
 
   var fwcMode = 'log';

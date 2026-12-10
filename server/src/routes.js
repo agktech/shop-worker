@@ -13,6 +13,7 @@ const forwarding = require('./forwarding');
 const inbound = require('./inbound');
 const settings = require('./settings');
 const diagnostics = require('./diagnostics');
+const payments = require('./payments');
 const send = require('./send');
 const { encrypt, decrypt, signSession, verifySession } = require('./crypto');
 
@@ -30,6 +31,24 @@ function readBody(req) {
       if (!data) return resolve({});
       try { resolve(JSON.parse(data)); } catch { reject(new Error('bad json')); }
     });
+    req.on('error', reject);
+  });
+}
+
+// Raw body as a Buffer, exactly as it arrived — the Gumroad Ping
+// signature is an HMAC over these bytes, so the body must never be
+// parsed and re-encoded before the check.
+function readRawBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let length = 0;
+    req.on('data', (c) => {
+      const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
+      length += buf.length;
+      if (length > 1e6) { req.destroy(); return reject(new Error('body too large')); }
+      chunks.push(buf);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
 }
@@ -69,6 +88,7 @@ function publicCustomer(c) {
     id: c.id, email: c.email, name: c.name, shopName: c.shop_name,
     businessType: c.business_type, plan: c.plan_id, status: c.status,
     trialEndsAt: c.trial_ends_at, autoEnabled: c.auto_enabled,
+    paidUntil: c.paid_until || null, graceUntil: c.grace_until || null,
     checkIntervalMinutes: c.check_interval_minutes,
     tokenLimitMonthly: c.token_limit_monthly,
     gmailConnected: c.gmail_connected,
@@ -176,6 +196,44 @@ async function handle(req, res) {
       // intentional drop: answer 500 so the Worker throws and
       // Cloudflare retries the mail instead of silently losing it.
       if (result && result.ok === false) return json(res, 500, { error: 'inbound failed' });
+      return json(res, 200, result);
+    }
+
+    // ---- Gumroad Ping (automatic payments) — signature auth, NO session.
+    // Gumroad POSTs here on every sale, refund and cancellation. The body
+    // is form-encoded, not JSON. Bad signature = 401; stale ping = 400;
+    // a malformed ping is logged and answered 400 — never a crash, never
+    // a 500 (a 500 would make Gumroad retry a ping that can never work).
+    if (path === '/api/webhooks/gumroad' && req.method === 'POST') {
+      const rawBody = await readRawBody(req).catch(() => null);
+      if (rawBody === null) return json(res, 400, { error: 'bad body' });
+      const sig = payments.verifySignature(config.gumroadPingSecret, rawBody, req.headers['x-gumroad-signature']);
+      if (!sig.ok) {
+        console.log(`[gumroad] rejected ping: ${sig.reason}`);
+        return json(res, sig.status || 401, { error: sig.reason });
+      }
+      if (sig.unsigned) {
+        // Signing is off (no GUMROAD_PING_SECRET yet): accept the ping
+        // for testing, but say so — the secret must be set before live.
+        console.log('[gumroad] ping accepted without a signature — GUMROAD_PING_SECRET is not set');
+      }
+      const fields = payments.parsePingBody(rawBody);
+      // Gumroad's own test ping: log it, answer 200, turn nothing on.
+      if (String(fields.test || '') === 'true') {
+        console.log('[gumroad] test ping ignored');
+        return json(res, 200, { ok: true, test: true });
+      }
+      let result;
+      try {
+        result = await payments.processPing(db, fields);
+      } catch (e) {
+        console.error('[gumroad] ping failed', e.message);
+        return json(res, 400, { error: 'ping failed' });
+      }
+      if (!result.ok) {
+        console.log(`[gumroad] ping not processed: ${result.reason}`);
+        return json(res, 400, { error: result.reason });
+      }
       return json(res, 200, result);
     }
 
@@ -497,7 +555,7 @@ async function handle(req, res) {
       if (path === '/api/admin/customers' && req.method === 'GET') {
         const { rows } = await db.query(
           `SELECT c.id, c.email, c.name, c.shop_name, c.plan_id, c.status, c.created_at, c.gmail_connected, c.gmail_expires_at,
-                  c.trial_ends_at, c.intake_mode, c.forwarding_address, COALESCE(t.summaries_count,0) AS month_summaries,
+                  c.trial_ends_at, c.paid_until, c.grace_until, c.intake_mode, c.forwarding_address, COALESCE(t.summaries_count,0) AS month_summaries,
                   COALESCE(t.tokens_used,0) AS month_tokens
              FROM customers c
              LEFT JOIN tokens t ON t.customer_id=c.id AND t.month=$1
@@ -505,6 +563,26 @@ async function handle(req, res) {
           [limits.monthKey()],
         );
         return json(res, 200, { customers: rows.map((r) => ({ ...r, gmailDaysLeft: google.gmailDaysLeft(r) })) });
+      }
+
+      // Gumroad payments (owner only): recent sales, refunds and
+      // cancellations, newest first, with the shop each one matched to.
+      if (path === '/api/admin/gumroad-sales' && req.method === 'GET') {
+        return json(res, 200, { sales: await payments.listSales(db) });
+      }
+
+      // Link an unmatched sale to a shop by hand (owner only): the plan
+      // turns on with the same price-to-plan mapping as the webhook.
+      const saleLink = path.match(/^\/api\/admin\/gumroad-sales\/(.+)\/link$/);
+      if (saleLink && req.method === 'POST') {
+        const body = await readBody(req).catch(() => ({}));
+        const saleId = decodeURIComponent(saleLink[1]);
+        if (!body.customerId || typeof body.customerId !== 'string') {
+          return json(res, 400, { error: 'customerId is required' });
+        }
+        const result = await payments.linkSale(db, saleId, body.customerId);
+        if (!result.ok) return json(res, result.status || 400, { error: result.reason });
+        return json(res, 200, result);
       }
 
       if (path === '/api/admin/stats' && req.method === 'GET') {

@@ -19,6 +19,20 @@ function summariesAllowed(customer, counts) {
     if ((counts.trialUsed || 0) >= plan.cap) return { allowed: false, reason: 'trial_used_up' };
     return { allowed: true };
   }
+  // Paid plans (Gumroad, 10 Dec 2026): the paid period ends at
+  // paid_until, then the grace runs (monthly 3 days, yearly 1 month).
+  // After the grace, summaries stop until the shop pays again. A shop
+  // with no paid_until was turned on by hand before automatic payments
+  // — it is never cut off by this check.
+  if (customer.paid_until) {
+    const paidUntil = new Date(customer.paid_until);
+    if (paidUntil.getTime() < Date.now()) {
+      const graceUntil = customer.grace_until ? new Date(customer.grace_until) : null;
+      if (!graceUntil || graceUntil.getTime() < Date.now()) {
+        return { allowed: false, reason: 'payment_ended' };
+      }
+    }
+  }
   if ((counts.monthUsed || 0) >= plan.cap) return { allowed: false, reason: 'monthly_limit' };
   return { allowed: true };
 }
@@ -28,6 +42,7 @@ function limitMessage(reason, planId) {
   if (reason === 'blocked') return 'Your account is blocked. Contact us to restart it.';
   if (reason === 'trial_ended') return 'Your 7-day trial ended. Pick a plan to keep going.';
   if (reason === 'trial_used_up') return 'You used all 20 trial summaries. Pick a plan to keep going.';
+  if (reason === 'payment_ended') return 'Your plan ended. Pay again to keep going.';
   if (reason === 'monthly_limit') return `You used all your summaries for this month (${planId === 'plus' ? 200 : 100}). It resets on the 1st.`;
   return '';
 }

@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS customers (
   trial_ends_at         TIMESTAMPTZ,
   plan_started_at       TIMESTAMPTZ,
   billing_cycle         TEXT NOT NULL DEFAULT 'monthly', -- monthly | yearly
+  paid_until            TIMESTAMPTZ,   -- end of the paid period (Gumroad Ping sets it)
   grace_until           TIMESTAMPTZ,
   auto_enabled          BOOLEAN NOT NULL DEFAULT TRUE,
   check_interval_minutes INTEGER NOT NULL DEFAULT 360,
@@ -153,3 +154,31 @@ CREATE TABLE IF NOT EXISTS settings (
   value      TEXT NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Gumroad sales (automatic payments, 10 Dec 2026): one row per Gumroad
+-- Ping event. Gumroad POSTs every sale, refund and cancellation to
+-- /api/webhooks/gumroad; the server matches the buyer email to a shop
+-- and turns on the plan by itself — no manual activation.
+-- A refund reuses the sale's sale_id (Gumroad's own doc), so the key is
+-- (sale_id, event): a refund ping is NOT a duplicate of the sale ping.
+-- status: matched (plan turned on) | unmatched (no shop for that email,
+-- the owner links it by hand) | refunded | cancelled.
+CREATE TABLE IF NOT EXISTS gumroad_sales (
+  sale_id        TEXT NOT NULL,
+  event          TEXT NOT NULL DEFAULT 'sale',  -- sale | refund | cancellation
+  email          TEXT NOT NULL,
+  full_name      TEXT,
+  price_cents    INTEGER,
+  product_id     TEXT,
+  product_name   TEXT,
+  subscription_id TEXT,
+  resource_name  TEXT,
+  customer_id    UUID REFERENCES customers(id) ON DELETE SET NULL,
+  plan_id        TEXT,                          -- regular | plus, from the price
+  billing_cycle  TEXT,                          -- monthly | yearly, from the price
+  status         TEXT NOT NULL DEFAULT 'unmatched', -- matched | unmatched | refunded | cancelled
+  received_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (sale_id, event)
+);
+CREATE INDEX IF NOT EXISTS idx_gumroad_sales_email ON gumroad_sales (email);
+CREATE INDEX IF NOT EXISTS idx_gumroad_sales_received ON gumroad_sales (received_at DESC);

@@ -34,6 +34,13 @@ const config = {
   // to /api/inbound with this shared secret in the X-Inbound-Secret header.
   // Empty = the endpoint refuses everything (fail closed).
   inboundSecret: env('INBOUND_SECRET', ''),
+  // Gumroad Ping (automatic payments, 10 Dec 2026): Gumroad signs its
+  // sale/refund/cancellation pings with this secret (HMAC-SHA256) when
+  // signing is turned on in Gumroad Settings → Advanced. Empty = the
+  // webhook accepts pings without a signature (testing only — set the
+  // secret in Portainer before going live, then turn signing on in
+  // Gumroad). Never log it.
+  gumroadPingSecret: env('GUMROAD_PING_SECRET', ''),
   // Sending in forwarding mode: 'postfix' (our own Postfix on the Oracle
   // server, SMTP to localhost:25), 'ses' (Amazon SES over SMTP) or
   // 'oracle' (Oracle Email Delivery over SMTP, port 587 STARTTLS).

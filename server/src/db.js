@@ -48,6 +48,11 @@ async function migrate() {
   await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS forwarding_verify_link TEXT`).catch(() => {});
   await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS forwarding_verified_at TIMESTAMPTZ`).catch(() => {});
   await p.query(`UPDATE customers SET intake_mode='google' WHERE gmail_connected AND forwarding_address IS NULL`).catch(() => {});
+  // Gumroad automatic payments (added 10 Dec 2026): the live table
+  // predates them, so add them here too (same pattern as above).
+  // paid_until marks the end of the paid period; grace_until is the
+  // grace after it (monthly 3 days, yearly 1 month).
+  await p.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS paid_until TIMESTAMPTZ`).catch(() => {});
   // Gmail forwarding-check columns (added 5 Dec 2026): the live table
   // predates them, so add them here too (same pattern as above).
   await p.query(`ALTER TABLE incoming_messages ADD COLUMN IF NOT EXISTS envelope_from TEXT`).catch(() => {});
