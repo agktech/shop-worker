@@ -20,6 +20,7 @@
 const crypto = require('node:crypto');
 const config = require('./config');
 const forwarding = require('./forwarding');
+const receiptSkip = require('./receipt-skip');
 const settings = require('./settings');
 const diag = require('./diagnostics');
 
@@ -118,7 +119,22 @@ async function processInbound(db, body) {
     // The from address is the Gmail forwarding envelope (not our sender),
     // so match on the subject we set in worker.js, not on the sender.
     const isOwnSummary = String(subject || '').toLowerCase().startsWith('your shop summary');
-    const processedOnArrival = isConfirmation || isOwnSummary;
+    // Payment receipts and bank alerts (Easypaisa, JazzCash, Telenor
+    // Bank ...) are not orders. They arrive through Gmail forwarding
+    // like any other mail, so catch them here by the ORIGINAL sender
+    // (the From: header) and the subject — the envelope sender is the
+    // shop owner's own Gmail address and tells us nothing. Mark them
+    // processed on arrival, like confirmation mail, so Gemini never
+    // sees them and no summary is burned on them.
+    const receiptFrom = headerFrom || from;
+    const isReceipt = receiptSkip.isReceiptMail({ from: receiptFrom, subject });
+    if (isReceipt) {
+      const dropLine = `[inbound] skipped receipt mail from ${receiptFrom.slice(0, 100)} (receipt mail)`;
+      console.log(dropLine);
+      diag.record(dropLine);
+      diag.bumpDrop('receipt mail');
+    }
+    const processedOnArrival = isConfirmation || isOwnSummary || isReceipt;
     // Gmail's confirmation mail carries a verification LINK and no code;
     // another provider's mail may carry a code instead. Save whichever
     // the mail actually has — never a number guessed from a link.
@@ -149,7 +165,9 @@ async function processInbound(db, body) {
       );
       return { ok: true, confirmation: true, codeSaved: Boolean(code), forwardingVerdict: check.verdict };
     }
-    return { ok: true, confirmation: isConfirmation, codeSaved: false, forwardingVerdict: check.verdict };
+    const result = { ok: true, confirmation: isConfirmation, codeSaved: false, forwardingVerdict: check.verdict };
+    if (isReceipt) result.receiptSkipped = true;
+    return result;
   } catch (e) {
     console.error('[inbound] failed', e.message);
     diag.record(`[inbound] failed ${e.message}`);

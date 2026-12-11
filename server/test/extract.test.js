@@ -38,6 +38,35 @@ test('prompt tells Gemini never to guess a price', () => {
   assert.match(p, /unconfirmed/i);
 });
 
+// 11 Dec 2026 false order: an Easypaisa receipt ("Easyload of Ufone",
+// Rs 600) was read as an order. The prompt must now say a real order
+// needs all three — customer, item, amount — and name receipts, bank
+// messages and bills as NOT an order.
+test('prompt requires all three (customer, item, amount) and names receipts as not-an-order', () => {
+  const p = extract.buildSummaryPrompt('Al Noor', 'shop', [
+    { from: 'alerts@easypaisa.com.pk', date: 'Thu, 10 Dec 2026', subject: 'Easypaisa Transaction Alert', body: 'Easyload of Ufone, Rs 600' },
+  ]);
+  assert.match(p, /ALL THREE/i);
+  assert.match(p, /payment receipts/i);
+  assert.match(p, /bank messages/i);
+  assert.match(p, /bills/i);
+  assert.match(p, /NOT AN ORDER/i);
+  assert.match(p, /do not list it in orders at all/i);
+});
+
+test('isValidOrder: a real order passes, a receipt-like order fails', () => {
+  assert.equal(extract.isValidOrder({ customer: 'Ahmed', item: '2x Perfume', amount: 240 }), true);
+  // The 10 Dec false order: amount null.
+  assert.equal(extract.isValidOrder({ customer: 'ASIF GUL QAZI', item: 'Easyload of Ufone', amount: null }), false);
+  assert.equal(extract.isValidOrder({ customer: 'Ahmed', item: '2x Perfume', amount: 0 }), false);
+  assert.equal(extract.isValidOrder({ customer: 'Ahmed', item: '', amount: 240 }), false);
+  assert.equal(extract.isValidOrder({ customer: 'Unknown', item: '2x Perfume', amount: 240 }), false);
+  assert.equal(extract.isValidOrder({ customer: '', item: '2x Perfume', amount: 240 }), false);
+  assert.equal(extract.isValidOrder(null), false);
+  // An unconfirmed order WITH a real amount still counts (the flag is kept).
+  assert.equal(extract.isValidOrder({ customer: 'Sara', item: 'Gift box', amount: 120, unconfirmed: true }), true);
+});
+
 test('parses an unconfirmed order: amount stays null, flag is kept', () => {
   const raw = '{"orders":[{"customer":"Sara","item":"Gift box","amount":null,"currency":"AED","date":"2026-12-01","question":false,"unconfirmed":true}],"questions":[],"headline":"1 new order.","body":"Sara — Gift box — UNCONFIRMED"}';
   const out = extract.parseSummaryResponse(raw);

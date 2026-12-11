@@ -94,22 +94,91 @@ test('forwarding with own key: summary saved, rows marked processed, sent via se
   const customer = baseCustomer({ gemini_key: encrypt(config.encryptionKey, 'shop-own-key') });
   const out = await worker.runSummaryForCustomer(customer, { deps });
   assert.equal(out.ok, true);
-  assert.equal(out.newOrders, 2);
+  // Hard rule (11 Dec 2026): the amount-null order (Sara, Gift box,
+  // unconfirmed) is NOT saved or counted — a receipt read as an order
+  // must never reach the order book. Only Ahmed's real order counts.
+  assert.equal(out.newOrders, 1);
+  assert.equal(out.headline, '1 new order.');
   assert.deepEqual(keysUsed, ['shop-own-key'], 'uses the shop key, not the fallback');
   assert.equal(sent.length, 1);
   assert.equal(sent[0].customer.email, 'shop@gmail.com');
-  assert.match(sent[0].msg.subject, /2 new orders/);
+  assert.match(sent[0].msg.subject, /1 new order/);
+  const summaryIns = db.calls.find((c) => /INSERT INTO summaries/.test(c.sql));
+  assert.ok(summaryIns, 'summary saved');
+  assert.equal(summaryIns.params[1], '1 new order.', 'headline counts only saved orders');
+  assert.equal(summaryIns.params[3], 1, 'new_orders counts only saved orders');
   const marked = db.calls.find((c) => /UPDATE incoming_messages SET processed=TRUE/.test(c.sql));
   assert.ok(marked, 'rows marked processed after success');
   assert.deepEqual(marked.params[1], ['row-1', 'row-2']);
-  // The unconfirmed order is stored with amount NULL + unconfirmed flag.
   const orderInserts = db.calls.filter((c) => /INSERT INTO orders/.test(c.sql));
-  assert.equal(orderInserts.length, 2);
-  const unconfirmed = orderInserts.find((c) => c.params[4] === 'Gift box');
-  assert.equal(unconfirmed.params[5], null, 'no price guessed');
-  assert.deepEqual(JSON.parse(unconfirmed.params[9]), { unconfirmed: true });
+  assert.equal(orderInserts.length, 1, 'only the real order is inserted');
+  assert.equal(orderInserts.find((c) => c.params[4] === 'Gift box'), undefined, 'amount-null order is not inserted');
   const confirmed = orderInserts.find((c) => c.params[4] === '2x Perfume');
   assert.equal(confirmed.params[5], 240);
+});
+
+test('forwarding: a Gemini reply of only an amount-null order saves no order and counts zero', async () => {
+  // The 10 Dec 2026 false order, as Gemini returned it: a receipt read
+  // as an order with amount null. The order book must stay empty and
+  // the headline must say so.
+  const reply = JSON.stringify({
+    orders: [
+      { customer: 'ASIF GUL QAZI', item: 'Easyload of Ufone', amount: null, currency: 'PKR', date: '2026-12-10', question: false },
+    ],
+    questions: [],
+    headline: '1 new order.',
+    body: 'ASIF GUL QAZI — Easyload of Ufone — UNCONFIRMED',
+  });
+  const db = makeDb([inboundRow('row-1')]);
+  const sent = [];
+  const deps = {
+    db, gmail: neverGmail,
+    gemini: { async generate() { return { text: reply, tokens: 50 }; } },
+    extract, limits, sheets: neverSheets,
+    send: { async sendSummary(customer, msg) { sent.push(msg); } },
+  };
+  const customer = baseCustomer({ gemini_key: encrypt(config.encryptionKey, 'shop-own-key') });
+  const out = await worker.runSummaryForCustomer(customer, { deps });
+  assert.equal(out.ok, true);
+  assert.equal(out.newOrders, 0);
+  assert.equal(out.headline, 'No new orders.');
+  assert.equal(db.calls.filter((c) => /INSERT INTO orders/.test(c.sql)).length, 0, 'no order row is inserted');
+  const summaryIns = db.calls.find((c) => /INSERT INTO summaries/.test(c.sql));
+  assert.equal(summaryIns.params[3], 0, 'new_orders is 0');
+  assert.match(sent[0].subject, /No new orders/);
+});
+
+test('forwarding: a receipt mail is skipped before Gemini (worker safety net)', async () => {
+  // The receipt arrived before the inbound guard existed, so it sits
+  // unprocessed in incoming_messages. The worker must not feed it to
+  // Gemini at all. Its from_addr is the Gmail forwarding envelope
+  // (the shop owner's own address), so the match is on the subject.
+  const receiptRow = {
+    id: 'row-receipt', from_addr: 'asifgkazi+caf_=shop-aaa111bbb2=orders.agktechhub.com@gmail.com',
+    subject: 'Easypaisa Transaction Alert',
+    body_text: 'Easypaisa transaction: Easyload of Ufone, Rs 600, to 03332702669. From ASIF GUL QAZI.',
+    received_at: new Date(),
+  };
+  const db = makeDb([inboundRow('row-1'), receiptRow]);
+  const prompts = [];
+  const deps = {
+    db, gmail: neverGmail,
+    gemini: { async generate(key, prompt) { prompts.push(prompt); return { text: GEMINI_REPLY, tokens: 123 }; } },
+    extract, limits, sheets: neverSheets,
+    send: { async sendSummary() {} },
+  };
+  const customer = baseCustomer({ gemini_key: encrypt(config.encryptionKey, 'shop-own-key') });
+  const out = await worker.runSummaryForCustomer(customer, { deps });
+  assert.equal(out.ok, true);
+  // The prompt Gemini saw must not contain the receipt at all.
+  assert.equal(prompts.length, 1);
+  assert.equal(prompts[0].includes('Easyload'), false, 'receipt body must not reach Gemini');
+  assert.equal(prompts[0].includes('Easypaisa'), false, 'receipt sender must not reach Gemini');
+  // The receipt row is still marked processed (so it is never re-read),
+  // together with the real order row.
+  const marked = db.calls.find((c) => /UPDATE incoming_messages SET processed=TRUE/.test(c.sql));
+  assert.ok(marked, 'rows marked processed after success');
+  assert.deepEqual(marked.params[1], ['row-1', 'row-receipt']);
 });
 
 test('forwarding: own summary email is skipped, its orders are not re-saved', async () => {

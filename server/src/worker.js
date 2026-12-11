@@ -20,6 +20,8 @@ const gmail = require('./gmail');
 const gemini = require('./gemini');
 const extract = require('./extract');
 const limits = require('./limits');
+const receiptSkip = require('./receipt-skip');
+const diag = require('./diagnostics');
 const sheets = require('./sheets');
 const send = require('./send');
 const { decrypt } = require('./crypto');
@@ -71,6 +73,20 @@ async function runSummaryForCustomer(customer, { manual = false, deps = DEFAULT_
       // Skip it here (the row is still marked processed below). The primary
       // guard is inbound.js, which marks it processed on arrival.
       if (String(r.subject || '').toLowerCase().startsWith('your shop summary')) continue;
+      // Safety net for payment receipts and bank alerts (Easypaisa,
+      // JazzCash, Telenor Bank ...): they are not orders. The primary
+      // guard is inbound.js, which marks them processed on arrival by
+      // the ORIGINAL sender; this catches mail that arrived before that
+      // guard existed. The row is still marked processed below.
+      // Note: from_addr here is the Gmail forwarding envelope (the shop
+      // owner's own address), so the match is mostly on the subject.
+      if (receiptSkip.isReceiptMail(m)) {
+        const line = `[worker] skipped receipt mail from ${String(m.from || '').slice(0, 100)} (receipt mail)`;
+        console.log(line);
+        diag.record(line);
+        diag.bumpDrop('receipt mail');
+        continue;
+      }
       if (!deps.extract.isObviousBulk(m)) messages.push(m);
     }
   } else {
@@ -86,6 +102,15 @@ async function runSummaryForCustomer(customer, { manual = false, deps = DEFAULT_
     for (const { id } of ids) {
       try {
         const m = await deps.gmail.getMessage(customer, id);
+        // Same receipt guard as the forwarding branch: a payment
+        // receipt or bank alert in the shop's Gmail is not an order.
+        if (receiptSkip.isReceiptMail(m)) {
+          const line = `[worker] skipped receipt mail from ${String(m.from || '').slice(0, 100)} (receipt mail)`;
+          console.log(line);
+          diag.record(line);
+          diag.bumpDrop('receipt mail');
+          continue;
+        }
         if (!deps.extract.isObviousBulk(m)) messages.push(m);
       } catch (e) {
         console.error('[worker] gmail get failed', id, e.message);
@@ -107,16 +132,41 @@ async function runSummaryForCustomer(customer, { manual = false, deps = DEFAULT_
   const { text, tokens } = await deps.gemini.generate(apiKey, prompt);
   const summary = deps.extract.parseSummaryResponse(text);
 
+  // Hard rule (11 Dec 2026): never save an order with no amount, no
+  // item or an unknown customer. Gemini can still return one — a
+  // payment receipt read as an order (amount null) — so drop it here:
+  // it never reaches the order book and never counts in the headline.
+  // The summary body may still mention it (Gemini's text) for the
+  // owner to check, but the book stays clean.
+  const validOrders = summary.orders.filter((o) => deps.extract.isValidOrder(o));
+  const droppedCount = summary.orders.length - validOrders.length;
+  if (droppedCount) {
+    const line = `[worker] dropped ${droppedCount} invalid order(s) (no amount / no item / unknown customer)`;
+    console.log(line);
+    diag.record(line);
+    diag.bumpDrop('invalid order');
+  }
+  // The headline counts only saved orders, not what Gemini claimed.
+  let headline = summary.headline;
+  if (droppedCount) {
+    headline = validOrders.length === 0
+      ? 'No new orders.'
+      : `${validOrders.length} new order${validOrders.length === 1 ? '' : 's'}.`;
+    if (summary.questions.length) {
+      headline += ` ${summary.questions.length} question${summary.questions.length === 1 ? '' : 's'} with no reply.`;
+    }
+  }
+
   // Save the summary + orders (duplicate orders are skipped by the unique key).
   const month = deps.limits.monthKey();
   const saved = await deps.db.query(
     `INSERT INTO summaries (customer_id, headline, body, new_orders, questions, tokens_used, sent_via, source_message_ids)
      VALUES ($1,$2,$3,$4,$5,$6,'email',$7) RETURNING id, created_at`,
-    [customer.id, summary.headline, summary.body, summary.orders.length, summary.questions.length, tokens, messages.map((m) => m.id)],
+    [customer.id, headline, summary.body, validOrders.length, summary.questions.length, tokens, messages.map((m) => m.id)],
   );
   const source = isForwarding ? 'Email' : 'Gmail';
   const newOrders = [];
-  for (const o of summary.orders) {
+  for (const o of validOrders) {
     // Dedup key: same order twice (two emails, one order) = one row.
     const crypto = require('node:crypto');
     const dedupKey = crypto.createHash('sha256')
@@ -193,16 +243,16 @@ async function runSummaryForCustomer(customer, { manual = false, deps = DEFAULT_
       await deps.send.sendSummary(
         customer,
         {
-          subject: `Your shop summary — ${summary.headline}`,
-          text: `${summary.headline}\n\n${summary.body}\n\n— Shop Worker`,
+          subject: `Your shop summary — ${headline}`,
+          text: `${headline}\n\n${summary.body}\n\n— Shop Worker`,
         },
       );
     } else {
       await deps.gmail.sendAsCustomer(
         customer,
         customer.email,
-        `Your shop summary — ${summary.headline}`,
-        `${summary.headline}\n\n${summary.body}\n\n— Shop Worker`,
+        `Your shop summary — ${headline}`,
+        `${headline}\n\n${summary.body}\n\n— Shop Worker`,
       );
     }
     sent = true;
@@ -214,9 +264,9 @@ async function runSummaryForCustomer(customer, { manual = false, deps = DEFAULT_
   return {
     ok: true,
     summaryId: saved.rows[0].id,
-    headline: summary.headline,
+    headline,
     body: summary.body,
-    newOrders: summary.orders.length,
+    newOrders: validOrders.length,
     questions: summary.questions.length,
     tokens,
     sent,

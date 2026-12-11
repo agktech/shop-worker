@@ -15,25 +15,45 @@ function isObviousBulk(msg) {
   return false;
 }
 
-// One Gemini call reads all new candidate emails and returns JSON:
-// { orders: [{customer, item, amount, currency, date, question, unconfirmed}],
-//   questions: ["..."], headline: "...", body: "..." }
-// A "question" is an email that asks something and needs a reply (not an order).
-// unconfirmed = Gemini could not find the price or the item: the order line
-// is marked UNCONFIRMED instead of guessing a value. Never invent a price.
+// A real order has ALL THREE: a customer name, an item the shop sells,
+// and an amount of money. If any one is missing, it is NOT an order —
+// do not list it in orders at all, not even as unconfirmed.
+// NOT AN ORDER — never list these in orders, even if they mention money
+// or a product: payment receipts, money-transfer confirmations, bank
+// messages, bills, invoices the shop received, OTP and security codes,
+// account alerts, newsletters, adverts, delivery tracking notes.
+// A receipt, bill or bank message is never a customer asking the shop
+// for something, so it is never an order.
 function buildSummaryPrompt(shopName, businessType, messages) {
   const lines = messages.map((m, i) => (
     `--- EMAIL ${i + 1} ---\nFrom: ${m.from}\nDate: ${m.date}\nSubject: ${m.subject}\n${(m.body || '').slice(0, 4000)}`
   )).join('\n\n');
   return [
     `You read order emails for a small shop called "${shopName}" (type: ${businessType}).`,
-    'Read the emails below. Ignore newsletters, adverts, delivery tracking notes and anything that is not an order or a question about an order.',
+    'A real order has ALL THREE: a customer name, an item the shop sells, and an amount of money. If any one is missing, it is NOT an order — do not list it in orders at all, not even as unconfirmed.',
+    'NOT AN ORDER — never list these in orders, even if they mention money or a product: payment receipts, money-transfer confirmations, bank messages, bills, invoices the shop received, OTP and security codes, account alerts, newsletters, adverts, delivery tracking notes. These are not customer orders.',
+    'Read the emails below. Ignore everything that is not an order or a question about an order.',
     'Return ONLY valid JSON, no other text, no code fences:',
     '{"orders":[{"customer":"name","item":"what they ordered","amount":120,"currency":"AED","date":"2026-11-29","question":false,"unconfirmed":false}],"questions":["exact question text that needs a reply"],"headline":"3 new orders. 1 question with no reply.","body":"One short line per order: customer, item, amount. Then one line per question."}',
-    'Rules: amount is a number only. If the email does NOT state a price, set amount to null — never guess a price. If you cannot tell what was ordered or who ordered it, set unconfirmed to true and write UNCONFIRMED in that order\'s body line instead of guessing. currency is AED unless the email says another. date is YYYY-MM-DD from the email date. question is true when the email asks something instead of placing an order. If there are no orders and no questions, return empty arrays and headline "No new orders.".',
+    'Rules: amount is a number only — never guess a price. Exception: if an email IS clearly a customer asking the shop to send them something, but the price or the exact item is written unclearly, list it once with amount null, unconfirmed true and UNCONFIRMED in that order\'s body line instead of guessing. A receipt, bill or bank message is never clearly a customer order, so this exception never applies to them. currency is AED unless the email says another. date is YYYY-MM-DD from the email date. question is true when the email asks something instead of placing an order. If there are no orders and no questions, return empty arrays and headline "No new orders.".',
     '',
     lines,
   ].join('\n');
+}
+
+// Hard rule (11 Dec 2026): an order only counts when it has a real
+// amount, a real item and a known customer. Gemini can still return a
+// bad order (e.g. a payment receipt read as an order, amount null) —
+// the worker drops it here so it never reaches the order book.
+// Amount must be a positive number: null, 0 and NaN are not an order.
+function isValidOrder(o) {
+  if (!o) return false;
+  const amount = o.amount;
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return false;
+  if (!String(o.item || '').trim()) return false;
+  const customer = String(o.customer || '').trim();
+  if (!customer || customer.toLowerCase() === 'unknown') return false;
+  return true;
 }
 
 // Parse Gemini's reply: strip code fences, JSON.parse, fill safe defaults.
@@ -46,8 +66,10 @@ function parseSummaryResponse(text) {
   const orders = Array.isArray(data.orders) ? data.orders.map((o) => ({
     customer: String(o.customer || 'Unknown'),
     item: String(o.item || ''),
-    // No price stated = null, never 0-by-guessing. The worker stores NULL
-    // and marks the line UNCONFIRMED when o.unconfirmed is true.
+    // No price stated = null, never 0-by-guessing. The worker drops
+    // amount-null orders (hard rule, 11 Dec 2026) so a receipt read as
+    // an order never reaches the order book; the summary body may still
+    // carry the UNCONFIRMED line for the owner to check.
     amount: (o.amount === null || o.amount === undefined || o.amount === '') ? null : (Number(o.amount) || 0),
     currency: String(o.currency || 'AED'),
     date: String(o.date || ''),
@@ -63,4 +85,4 @@ function parseSummaryResponse(text) {
   };
 }
 
-module.exports = { isObviousBulk, buildSummaryPrompt, parseSummaryResponse };
+module.exports = { isObviousBulk, buildSummaryPrompt, parseSummaryResponse, isValidOrder };

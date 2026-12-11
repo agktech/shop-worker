@@ -68,6 +68,31 @@ test('known address: mail is stored unprocessed with a capped body', async () =>
   assert.equal(ins.params[12], 'mismatch', 'verdict stored');
 });
 
+test('receipt mail: Easypaisa receipt is stored processed at once, never fed to Gemini', async () => {
+  // 10 Dec 2026 false order: Asif's own Easypaisa receipt ("Easyload
+  // of Ufone", Rs 600) reached Gemini and came back as an order with
+  // amount null. The receipt arrives through Gmail forwarding, so the
+  // envelope sender is the shop owner's own Gmail — the match is on
+  // the ORIGINAL sender (the From: header) and the subject.
+  const db = makeDb('shop-aaa111bbb2@orders.agktechhub.com', 'asifgkazi@gmail.com');
+  const out = await inbound.processInbound(db, {
+    to: 'shop-aaa111bbb2@orders.agktechhub.com',
+    from: 'asifgkazi@gmail.com', // envelope sender = the shop's Gmail
+    headerFrom: 'Easypaisa <alerts@easypaisa.com.pk>', // original sender
+    subject: 'Easypaisa Transaction Alert',
+    date: 'Thu, 10 Dec 2026 10:40:00 +0500',
+    text: 'Easypaisa transaction: Easyload of Ufone, Rs 600, to 03332702669. From ASIF GUL QAZI.',
+  });
+  assert.equal(out.ok, true);
+  assert.equal(out.confirmation, false);
+  assert.equal(out.receiptSkipped, true);
+  assert.equal(out.forwardingVerdict, 'match');
+  const ins = db.calls.find((c) => /INSERT INTO incoming_messages/.test(c.sql));
+  assert.ok(ins, 'insert ran');
+  assert.equal(ins.params[5], true, 'receipt mail is processed at once, never fed to Gemini');
+  assert.equal(ins.params[6], false, 'it is not a confirmation mail');
+});
+
 test('confirmation mail: code is saved on the customer and the row is processed at once', async () => {
   const db = makeDb('shop-aaa111bbb2@orders.agktechhub.com');
   const out = await inbound.processInbound(db, {
