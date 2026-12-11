@@ -196,6 +196,13 @@
            the sidebar (and its note) is hidden on small screens. -->
       <p id="pay-note-main" style="display:none;font-size:13px;line-height:1.6;color:#64748b;margin-top:8px;"></p>
 
+      <!-- Trial top bar (11 Dec 2026): trial shops see how many days are
+           left and a Buy button to Gumroad, at the top of the dashboard. -->
+      <div class="alert" id="trial-bar" style="display:none;">
+        <div><b id="trial-bar-text">Your trial ends in 7 days.</b><p>Buy the plan to keep going — your orders and summaries stay.</p></div>
+        <a class="btn btn-amber" href="https://agktech.gumroad.com/l/shop-worker" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block;white-space:nowrap;">Buy the plan</a>
+      </div>
+
       <div class="alert red" id="blocked-alert" style="display:none;">
         <div><b>Your account is blocked.</b><p id="blocked-text">Contact us to restart it.</p></div>
       </div>
@@ -510,6 +517,16 @@
     var payNoteMain = S.el('pay-note-main');
     payNoteMain.style.display = payNoteText ? 'block' : 'none';
     payNoteMain.textContent = payNoteText;
+    // Trial top bar (11 Dec 2026): trial shops see how many days are left
+    // and a Buy button to Gumroad. Paid or blocked shops see nothing.
+    var trialBar = S.el('trial-bar');
+    if (c.plan === 'trial' && c.trialEndsAt) {
+      var dl = Math.max(0, Math.ceil((new Date(c.trialEndsAt).getTime() - Date.now()) / 86400000));
+      trialBar.style.display = 'flex';
+      S.el('trial-bar-text').textContent = dl === 0 ? 'Your trial ends today.' : 'Your trial ends in ' + dl + ' day' + (dl === 1 ? '' : 's') + '.';
+    } else {
+      trialBar.style.display = 'none';
+    }
     S.el('gemini-key-note').textContent = c.hasGeminiKey
       ? 'Gemini key: saved on server ✓ — a free Gemini key, pasted once in Settings. Every summary shows its own token count, so you always see what your key is used for.'
       : (c.intakeMode === 'forwarding'
