@@ -12,7 +12,7 @@ function fakeDb() {
     async query(sql, params = []) {
       if (sql.includes('FROM whop_events WHERE webhook_id=$1')) {
         const rows = db.events.filter((e) => e.webhook_id === params[0]);
-        return { rows: sql.includes('SELECT *') ? rows.map((e) => ({ ...e })) : rows.map((e) => ({ webhook_id: e.webhook_id })) };
+        return { rows: sql.includes('SELECT *') ? rows.map((e) => ({ ...e })) : rows.map((e) => ({ webhook_id: e.webhook_id, status: e.status })) };
       }
       if (sql.includes('INSERT INTO whop_events')) {
         const [webhook_id, event_type, payment_id, membership_id, email, amount_cents,
@@ -47,6 +47,10 @@ function fakeDb() {
       if (sql.includes("UPDATE whop_events SET status='refunded'")) {
         db.events.filter((e) => e.payment_id === params[0] && e.event_type === 'payment.succeeded')
           .forEach((e) => { e.status = 'refunded'; });
+        return { rows: [] };
+      }
+      if (sql.includes("UPDATE whop_events SET status='disputed'")) {
+        db.events.filter((e) => e.payment_id === params[0] && e.event_type === 'payment.succeeded').forEach((e) => { e.status = 'disputed'; });
         return { rows: [] };
       }
       if (sql.includes("UPDATE whop_events SET status='cancelled'")) {
@@ -110,7 +114,16 @@ function paymentEvent(over = {}) {
   };
 }
 
-const OPTS = { regularPlanIds: 'plan_regular', plusPlanIds: 'plan_plus', testPlanIds: 'plan_test1' };
+function fakeWhopApi(over = {}) {
+  return async (url) => {
+    const isMembership = url.includes('/memberships/');
+    const body = isMembership
+      ? { id: 'mem_1', status: 'active', variant_id: 'plan_regular', product_id: 'prod_shopworker' }
+      : { id: 'pay_1', status: 'paid', substatus: 'succeeded', membership_id: 'mem_1', customer_email: 'shop@gmail.com', product_id: 'prod_shopworker', variant_id: 'plan_regular', total: { amount: '18.00' }, refunded_amount: { amount: '0.00' }, line_items: [{ product_id: 'prod_shopworker', product_title: 'Shop Worker', variant_id: 'plan_regular' }] };
+    return { ok: true, status: 200, json: async () => ({ ...body, ...(isMembership ? over.membership : over.payment) }) };
+  };
+}
+const OPTS = { regularPlanIds: 'plan_regular', plusPlanIds: 'plan_plus', testPlanIds: 'plan_test1', apiKey: 'test-key', fetchImpl: fakeWhopApi() };
 
 test('signature: Whop docs example verifies (ws_ secret is the literal key)', () => {
   const secret = 'ws_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -158,7 +171,7 @@ test('payment.succeeded: matching email turns on Regular; redelivery is a duplic
 test('payment.succeeded: $1 hidden test plan turns on Regular and is flagged test', async () => {
   const db = fakeDb();
   const shop = addShop(db);
-  const res = await whop.processWhopEvent(db, paymentEvent({ variant_id: 'plan_test1', total: { amount: '1.00' } }), OPTS);
+  const res = await whop.processWhopEvent(db, paymentEvent({ variant_id: 'plan_test1', total: { amount: '1.00' } }), { ...OPTS, fetchImpl: fakeWhopApi({ payment: { variant_id: 'plan_test1', total: { amount: '1.00' }, line_items: [{ product_id: 'prod_test', product_title: 'Shop Worker Test', variant_id: 'plan_test1' }] } }) });
   assert.equal(res.action, 'activated');
   assert.equal(res.test, true);
   assert.equal(shop.status, 'active');
@@ -167,10 +180,10 @@ test('payment.succeeded: $1 hidden test plan turns on Regular and is flagged tes
 test('payment.succeeded: unknown email unmatched, no customer invented; payment email matches', async () => {
   const db = fakeDb();
   addShop(db, { payment_email: 'other@yahoo.com' });
-  const miss = await whop.processWhopEvent(db, paymentEvent({ customer_email: 'stranger@gmail.com' }), OPTS);
+  const miss = await whop.processWhopEvent(db, paymentEvent({ customer_email: 'stranger@gmail.com' }), { ...OPTS, fetchImpl: fakeWhopApi({ payment: { customer_email: 'stranger@gmail.com' } }) });
   assert.equal(miss.action, 'unmatched');
   assert.equal(db.customers.length, 1);
-  const hit = await whop.processWhopEvent(db, { ...paymentEvent({ customer_email: 'other@yahoo.com' }), id: 'msg_2' }, OPTS);
+  const hit = await whop.processWhopEvent(db, { ...paymentEvent({ customer_email: 'other@yahoo.com' }), id: 'msg_2' }, { ...OPTS, fetchImpl: fakeWhopApi({ payment: { customer_email: 'other@yahoo.com' } }) });
   assert.equal(hit.action, 'activated');
 });
 
@@ -211,10 +224,41 @@ test('membership cancel-at-period-end keeps dates; deactivated ends paid period'
 test('admin link + payment-email link turn on an unmatched Whop payment', async () => {
   const db = fakeDb();
   const shop = addShop(db);
-  await whop.processWhopEvent(db, paymentEvent({ customer_email: 'other@yahoo.com' }), OPTS);
+  await whop.processWhopEvent(db, paymentEvent({ customer_email: 'other@yahoo.com' }), { ...OPTS, fetchImpl: fakeWhopApi({ payment: { customer_email: 'other@yahoo.com' } }) });
   const res = await whop.linkUnmatchedByEmail(db, shop, 'other@yahoo.com');
   assert.equal(res.linked, true);
   assert.equal(shop.status, 'active');
   const rows = await whop.listWhopEvents(db);
   assert.equal(rows[0].status, 'matched');
+});
+
+test('API verification: no API key records but does NOT activate; API saying unpaid blocks activation', async () => {
+  const db = fakeDb();
+  const shop = addShop(db);
+  const noKey = await whop.processWhopEvent(db, paymentEvent(), { regularPlanIds: 'plan_regular' });
+  assert.equal(noKey.action, 'unmatched');
+  assert.match(noKey.reason, /API key is not set/);
+  assert.equal(shop.plan_id, 'trial');
+  // Redelivery after the key is set reprocesses the unmatched event.
+  const retry = await whop.processWhopEvent(db, paymentEvent(), OPTS);
+  assert.equal(retry.action, 'activated');
+  assert.equal(shop.status, 'active');
+
+  const db2 = fakeDb();
+  const shop2 = addShop(db2);
+  const unpaid = await whop.processWhopEvent(db2, paymentEvent(), { ...OPTS, fetchImpl: fakeWhopApi({ payment: { status: 'pending', substatus: 'pending' } }) });
+  assert.equal(unpaid.action, 'unmatched');
+  assert.match(unpaid.reason, /Whop API says payment status/);
+  assert.equal(shop2.plan_id, 'trial');
+});
+
+test('legacy event names normalize; dispute ends the paid period', async () => {
+  assert.equal(whop.normalizeEventType('membership.went_valid'), 'membership.activated');
+  assert.equal(whop.normalizeEventType('membership.went_invalid'), 'membership.deactivated');
+  const db = fakeDb();
+  const shop = addShop(db);
+  await whop.processWhopEvent(db, paymentEvent(), OPTS);
+  const res = await whop.processWhopEvent(db, { id: 'msg_x', type: 'dispute.created', data: { id: 'dp_1', payment: { id: 'pay_1' } } }, OPTS);
+  assert.equal(res.action, 'disputed');
+  assert.ok(new Date(shop.paid_until).getTime() <= Date.now() + 1000);
 });

@@ -265,6 +265,9 @@ async function handle(req, res) {
           regularYearlyPlanIds: config.whopRegularYearlyPlanIds,
           plusYearlyPlanIds: config.whopPlusYearlyPlanIds,
           testPlanIds: config.whopTestPlanIds,
+          apiKey: config.whopApiKey,
+          apiBaseUrl: config.whopApiBaseUrl,
+          apiVersionDate: config.whopApiVersionDate,
         });
       } catch (e) {
         // A genuine failure: answer 500 so Whop retries the delivery.

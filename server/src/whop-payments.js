@@ -116,16 +116,95 @@ async function endPaidPeriod(db, customerId, cycle) {
   return graceUntil;
 }
 
+// --- Whop API verification (webhook + API, Asif's word 16 Dec) ---
+// The webhook is the instant trigger; before a plan turns on, the
+// server re-reads the payment (and membership) from Whop's Current
+// API (api.whop.com/api/v1) with a read-only key from the server
+// environment. No key = record the event, do NOT auto-activate.
+// A transient API failure throws, the route answers 500, and Whop
+// retries the delivery; a redelivery of an unmatched event is
+// reprocessed, not treated as a finished duplicate.
+async function whopApiGet(options, path) {
+  const fetchImpl = options.fetchImpl || globalThis.fetch;
+  const base = String(options.apiBaseUrl || 'https://api.whop.com/api/v1').replace(/\/$/, '');
+  const res = await fetchImpl(`${base}${path}`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${options.apiKey}`,
+      'Api-Version-Date': options.apiVersionDate || '2026-07-01',
+      Accept: 'application/json',
+    },
+  });
+  if (!res || !res.ok) throw new Error(`Whop API ${path} failed (${res ? res.status : 'no response'})`);
+  const body = await res.json();
+  return body && typeof body === 'object' && body.data && typeof body.data === 'object' ? body.data : body;
+}
+
+// Returns { ok:true, payment, membership } | { ok:false, reason }.
+// Throws only on transient API failure (retry), never on a clear no.
+async function verifyWithWhopApi(options, paymentId, membershipId) {
+  if (!options.apiKey) return { ok: false, reason: 'Whop API key is not set — payment recorded, plan not auto-activated', pending: true };
+  if (!paymentId) return { ok: false, reason: 'no payment id to verify' };
+  const payment = await whopApiGet(options, `/payments/${encodeURIComponent(paymentId)}`);
+  const status = String(payment.status || '').toLowerCase();
+  const substatus = String(payment.substatus || '').toLowerCase();
+  if (!(status === 'paid' || substatus === 'succeeded')) {
+    return { ok: false, reason: `Whop API says payment status is ${status || substatus || 'unknown'}` };
+  }
+  if ((moneyToCents(payment.refunded_amount) || 0) > 0 || payment.refunded_at) {
+    return { ok: false, reason: 'Whop API says this payment was refunded', refunded: true };
+  }
+  let membership = null;
+  const memId = membershipId || payment.membership_id || '';
+  if (memId) {
+    membership = await whopApiGet(options, `/memberships/${encodeURIComponent(memId)}`);
+    const mStatus = String(membership.status || '').toLowerCase();
+    if (!['active', 'trialing'].includes(mStatus)) {
+      return { ok: false, reason: `Whop API says membership status is ${mStatus || 'unknown'}` };
+    }
+  }
+  return { ok: true, payment, membership };
+}
+
+function normalizeEventType(type) {
+  const legacy = {
+    'membership.went_valid': 'membership.activated',
+    'membership.went_invalid': 'membership.deactivated',
+    'payment.refunded': 'refund.created',
+  };
+  return legacy[type] || type;
+}
+
+async function activateVerified(db, setStatus, email, mapping, data, envelope) {
+  const customer = await findCustomer(db, email);
+  if (!customer) {
+    await setStatus('unmatched');
+    return { ok: true, action: 'unmatched', reason: 'no shop with that email' };
+  }
+  if (customer.status === 'blocked') {
+    await setStatus('unmatched');
+    return { ok: true, action: 'unmatched', reason: 'shop is blocked' };
+  }
+  const paidAt = data.paid_at || data.created_at || envelope.timestamp || new Date();
+  const { paidUntil, graceUntil } = await payments.activateCustomer(db, customer, mapping, paidAt);
+  await setStatus('matched', customer.id);
+  return {
+    ok: true, action: 'activated', planId: mapping.planId, billingCycle: mapping.billingCycle,
+    customerId: customer.id, paidUntil: paidUntil.toISOString(), graceUntil: graceUntil.toISOString(),
+    ...(mapping.test ? { test: true } : {}),
+  };
+}
+
 // Process one verified Whop event envelope { id, type, data }.
 // Never throws for bad input. Returns { ok:true, duplicate:true } for
 // a redelivery of the same webhook-id.
 async function processWhopEvent(db, envelope, options = {}) {
   const webhookId = String(envelope?.id || '').trim();
-  const type = String(envelope?.type || '').trim();
+  const type = normalizeEventType(String(envelope?.type || '').trim());
   const data = envelope?.data && typeof envelope.data === 'object' ? envelope.data : null;
   if (!webhookId || !type || !data) return { ok: false, reason: 'missing id, type or data' };
 
-  const paymentId = type.startsWith('refund.')
+  const paymentId = (type.startsWith('refund.') || type.startsWith('dispute.'))
     ? String(data.payment?.id || '')
     : String(data.id && String(data.id).startsWith('pay_') ? data.id : (data.payment_id || ''));
   const membershipId = String(data.membership_id || data.payment?.membership?.id
@@ -139,11 +218,14 @@ async function processWhopEvent(db, envelope, options = {}) {
   const mapping = mappingForEvent(data, options);
 
   const dup = await db.query(
-    `SELECT webhook_id FROM whop_events WHERE webhook_id=$1`, [webhookId],
+    `SELECT webhook_id, status FROM whop_events WHERE webhook_id=$1`, [webhookId],
   );
-  if (dup.rows.length) return { ok: true, duplicate: true, type };
+  const existing = dup.rows[0];
+  if (existing && !(type === 'payment.succeeded' && ['received', 'unmatched'].includes(existing.status))) {
+    return { ok: true, duplicate: true, type };
+  }
 
-  await db.query(
+  if (!existing) await db.query(
     `INSERT INTO whop_events (webhook_id, event_type, payment_id, membership_id, email,
        amount_cents, currency, product_id, variant_id, plan_id, billing_cycle, status)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'received')`,
@@ -169,28 +251,39 @@ async function processWhopEvent(db, envelope, options = {}) {
         return { ok: true, action: 'refunded', note: 'refund arrived before the payment' };
       }
     }
-    if (!mapping) {
+    const verified = await verifyWithWhopApi(options, paymentId, membershipId);
+    if (!verified.ok) {
+      await setStatus(verified.refunded ? 'refunded' : 'unmatched');
+      return { ok: true, action: verified.refunded ? 'refunded' : 'unmatched', reason: verified.reason };
+    }
+    // Trust the API copy over the webhook copy for email and mapping.
+    const apiEmail = emailForEvent(verified.payment) || email;
+    const apiMapping = mappingForEvent(verified.payment, options) || mapping;
+    if (!apiMapping) {
       await setStatus('unmatched');
       return { ok: true, action: 'unmatched', reason: 'unknown Whop plan or price — no plan matches' };
     }
-    const customer = await findCustomer(db, email);
-    if (!customer) {
-      await setStatus('unmatched');
-      return { ok: true, action: 'unmatched', reason: 'no shop with that email' };
-    }
-    if (customer.status === 'blocked') {
-      await setStatus('unmatched');
-      return { ok: true, action: 'unmatched', reason: 'shop is blocked' };
-    }
-    const paidAt = data.paid_at || data.created_at || envelope.timestamp || new Date();
-    const { paidUntil, graceUntil } = await payments.activateCustomer(db, customer, mapping, paidAt);
-    await setStatus('matched', customer.id);
-    return {
-      ok: true, action: 'activated', planId: mapping.planId, billingCycle: mapping.billingCycle,
-      customerId: customer.id, paidUntil: paidUntil.toISOString(), graceUntil: graceUntil.toISOString(),
-      ...(mapping.test ? { test: true } : {}),
-    };
+    return activateVerified(db, setStatus, apiEmail, apiMapping, data, envelope);
   }
+
+  if (type === 'dispute.created' || type === 'dispute.updated') {
+    await setStatus('disputed');
+    const disputePaymentId = paymentId || String(data.payment_id || '');
+    if (!disputePaymentId) return { ok: true, action: 'disputed', note: 'no payment id' };
+    const { rows } = await db.query(
+      `SELECT customer_id, billing_cycle FROM whop_events
+        WHERE payment_id=$1 AND event_type='payment.succeeded'`, [disputePaymentId],
+    );
+    await db.query(
+      `UPDATE whop_events SET status='disputed'
+        WHERE payment_id=$1 AND event_type='payment.succeeded'`, [disputePaymentId],
+    );
+    const sale = rows[0];
+    if (!sale?.customer_id) return { ok: true, action: 'disputed' };
+    const graceUntil = await endPaidPeriod(db, sale.customer_id, sale.billing_cycle);
+    return { ok: true, action: 'disputed', customerId: sale.customer_id, graceUntil: graceUntil.toISOString() };
+  }
+
 
   if (type === 'refund.created' || type === 'refund.updated') {
     const refundStatus = String(data.status || '').toLowerCase();
@@ -316,5 +409,5 @@ async function linkUnmatchedByEmail(db, customer, email) {
 
 module.exports = {
   MAX_SKEW_SECONDS, verifyWhopSignature, moneyToCents, mappingForEvent,
-  emailForEvent, processWhopEvent, listWhopEvents, linkWhopEvent, linkUnmatchedByEmail,
+  emailForEvent, verifyWithWhopApi, normalizeEventType, processWhopEvent, listWhopEvents, linkWhopEvent, linkUnmatchedByEmail,
 };

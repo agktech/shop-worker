@@ -47,6 +47,13 @@ const config = {
   // test list is only for the hidden $1 test product and must be
   // emptied after the test. Never log the secret.
   whopWebhookSecret: env('WHOP_WEBHOOK_SECRET', ''),
+  // Whop API verification: the webhook is the instant trigger, then
+  // the server re-reads the payment/membership from Whop's Current
+  // API before turning a plan on. Read-only key, server env only.
+  // Empty = payments are recorded but NOT auto-activated.
+  whopApiKey: env('WHOP_API_KEY', ''),
+  whopApiBaseUrl: env('WHOP_API_BASE_URL', 'https://api.whop.com/api/v1'),
+  whopApiVersionDate: env('WHOP_API_VERSION_DATE', '2026-07-01'),
   whopProductIds: env('WHOP_PRODUCT_IDS', ''),
   whopRegularPlanIds: env('WHOP_REGULAR_PLAN_IDS', ''),
   whopPlusPlanIds: env('WHOP_PLUS_PLAN_IDS', ''),
