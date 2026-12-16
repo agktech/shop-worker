@@ -14,6 +14,7 @@ const inbound = require('./inbound');
 const settings = require('./settings');
 const diagnostics = require('./diagnostics');
 const payments = require('./payments');
+const whopPayments = require('./whop-payments');
 const send = require('./send');
 const { encrypt, decrypt, signSession, verifySession } = require('./crypto');
 
@@ -235,6 +236,43 @@ async function handle(req, res) {
       }
       if (!result.ok) {
         console.log(`[gumroad] ping not processed: ${result.reason}`);
+        return json(res, 400, { error: result.reason });
+      }
+      return json(res, 200, result);
+    }
+
+    // ---- Whop payments — signature auth, NO session.
+    // Whop POSTs signed JSON here. Bad signature = 401; stale = 400;
+    // no secret set = 503 (fail closed — never accept unsigned Whop
+    // events). A malformed event is answered 400, never a crash.
+    if (path === '/api/webhooks/whop' && req.method === 'POST') {
+      const rawBody = await readRawBody(req).catch(() => null);
+      if (rawBody === null) return json(res, 400, { error: 'bad body' });
+      const sig = whopPayments.verifyWhopSignature(config.whopWebhookSecret, rawBody, req.headers);
+      if (!sig.ok) {
+        console.log(`[whop] rejected webhook: ${sig.reason}`);
+        return json(res, sig.status || 401, { error: sig.reason });
+      }
+      let envelope;
+      try { envelope = JSON.parse(rawBody.toString('utf8')); }
+      catch { return json(res, 400, { error: 'bad json' }); }
+      let result;
+      try {
+        result = await whopPayments.processWhopEvent(db, envelope, {
+          productIds: config.whopProductIds,
+          regularPlanIds: config.whopRegularPlanIds,
+          plusPlanIds: config.whopPlusPlanIds,
+          regularYearlyPlanIds: config.whopRegularYearlyPlanIds,
+          plusYearlyPlanIds: config.whopPlusYearlyPlanIds,
+          testPlanIds: config.whopTestPlanIds,
+        });
+      } catch (e) {
+        // A genuine failure: answer 500 so Whop retries the delivery.
+        console.error('[whop] webhook failed', e.message);
+        return json(res, 500, { error: 'webhook failed' });
+      }
+      if (!result.ok) {
+        console.log(`[whop] webhook not processed: ${result.reason}`);
         return json(res, 400, { error: result.reason });
       }
       return json(res, 200, result);
@@ -477,7 +515,8 @@ async function handle(req, res) {
       );
       let linked = null;
       if (parsed) {
-        const result = await payments.linkUnmatchedByEmail(db, customer, parsed);
+        let result = await payments.linkUnmatchedByEmail(db, customer, parsed);
+        if (!result.linked) result = await whopPayments.linkUnmatchedByEmail(db, customer, parsed);
         if (result.linked) linked = result;
       }
       return json(res, 200, {
@@ -614,6 +653,23 @@ async function handle(req, res) {
           return json(res, 400, { error: 'customerId is required' });
         }
         const result = await payments.linkSale(db, saleId, body.customerId);
+        if (!result.ok) return json(res, result.status || 400, { error: result.reason });
+        return json(res, 200, result);
+      }
+
+      // Whop payments (owner only): recent Whop events, newest first.
+      if (path === '/api/admin/whop-events' && req.method === 'GET') {
+        return json(res, 200, { sales: await whopPayments.listWhopEvents(db) });
+      }
+
+      const whopLink = path.match(/^\/api\/admin\/whop-events\/(.+)\/link$/);
+      if (whopLink && req.method === 'POST') {
+        const body = await readBody(req).catch(() => ({}));
+        const webhookId = decodeURIComponent(whopLink[1]);
+        if (!body.customerId || typeof body.customerId !== 'string') {
+          return json(res, 400, { error: 'customerId is required' });
+        }
+        const result = await whopPayments.linkWhopEvent(db, webhookId, body.customerId);
         if (!result.ok) return json(res, result.status || 400, { error: result.reason });
         return json(res, 200, result);
       }

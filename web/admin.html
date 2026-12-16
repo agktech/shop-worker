@@ -146,6 +146,17 @@
       </section>
 
       <section class="card">
+        <h2>Whop payments</h2>
+        <p class="sub">Payments, refunds and cancellations from Whop. A payment turns on the plan by itself. If the buyer email does not match a shop, link it here.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Buyer</th><th>Amount</th><th>Plan</th><th>Shop</th><th>Status</th><th></th></tr></thead>
+            <tbody id="whop-payments-body"><tr><td colspan="7">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
         <h2>Diagnostics</h2>
         <p class="sub">If a mail goes missing, copy this and paste it to Muse — it shows what the server saw, so the cause is found in minutes.</p>
         <div class="diag-actions">
@@ -278,6 +289,7 @@
     loadDiag();
     loadFwc();
     loadPayments();
+    loadWhopPayments();
   }
 
   var customersList = [];
@@ -318,6 +330,52 @@
         b.textContent = 'Linking…';
         try {
           await S.api('/api/admin/gumroad-sales/' + encodeURIComponent(b.dataset.linkSale) + '/link', { method: 'POST', body: { customerId: customerId } });
+        } catch (e) {
+          alert('Could not link: ' + e.message);
+          b.disabled = false;
+          b.textContent = 'Link + activate';
+          return;
+        }
+        load();
+      });
+    });
+  }
+
+  async function loadWhopPayments() {
+    var d;
+    try { d = await S.api('/api/admin/whop-events'); }
+    catch (e) { S.el('whop-payments-body').innerHTML = '<tr><td colspan="7">Payments could not be loaded.</td></tr>'; return; }
+    var sales = d.sales || [];
+    var body = S.el('whop-payments-body');
+    if (!sales.length) { body.innerHTML = '<tr><td colspan="7">No Whop payments yet.</td></tr>'; return; }
+    body.innerHTML = sales.map(function (s) {
+      var pill = s.status === 'matched' ? ['pill-active', 'Matched']
+        : s.status === 'unmatched' ? ['pill-limit', 'Needs link']
+        : s.status === 'refunded' ? ['pill-blocked', 'Refunded']
+        : s.status === 'cancelled' ? ['pill-trial', 'Cancelled']
+        : ['pill-trial', S.esc(s.event_type || s.status)];
+      var plan = s.plan_id ? S.esc(s.plan_id) + (s.billing_cycle ? ' · ' + S.esc(s.billing_cycle) : '') : '—';
+      var shop = s.shop_name || s.customer_name || s.customer_email || '—';
+      var amount = (s.price_cents === null || s.price_cents === undefined) ? '—' : '$' + (s.price_cents / 100);
+      var action = '';
+      if (s.status === 'unmatched' && s.event_type === 'payment.succeeded') {
+        var opts = customersList.map(function (c) {
+          return '<option value="' + c.id + '">' + S.esc(c.shop_name || c.name || c.email) + ' (' + S.esc(c.email) + ')</option>';
+        }).join('');
+        action = '<div style="display:flex;flex-direction:column;gap:6px;align-items:flex-start;"><select style="font:inherit;font-size:12px;padding:6px;border:1px solid #e2e8f0;border-radius:8px;max-width:180px;">' + opts + '</select>'
+          + '<button class="btn btn-unblock" type="button" data-link-whop="' + S.esc(s.webhook_id) + '">Link + activate</button></div>';
+      }
+      return '<tr><td>' + S.esc(fmtTime(s.received_at)) + '</td><td>' + S.esc(s.email || '—') + '</td><td>' + amount + '</td><td>' + plan + '</td><td>' + S.esc(shop) + '</td><td><span class="pill ' + pill[0] + '">' + pill[1] + '</span></td><td style="white-space:normal;">' + action + '</td></tr>';
+    }).join('');
+    body.querySelectorAll('[data-link-whop]').forEach(function (b) {
+      b.addEventListener('click', async function () {
+        var sel = b.parentElement.querySelector('select');
+        var customerId = sel ? sel.value : '';
+        if (!customerId) return;
+        b.disabled = true;
+        b.textContent = 'Linking…';
+        try {
+          await S.api('/api/admin/whop-events/' + encodeURIComponent(b.dataset.linkWhop) + '/link', { method: 'POST', body: { customerId: customerId } });
         } catch (e) {
           alert('Could not link: ' + e.message);
           b.disabled = false;

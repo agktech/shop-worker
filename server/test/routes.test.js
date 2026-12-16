@@ -386,3 +386,23 @@ test('payment-email: an empty value clears the email and never links', async () 
     payments.linkUnmatchedByEmail = origLink;
   }
 });
+
+// --- Whop webhook (POST /api/webhooks/whop) ---
+test('whop webhook: no secret set refuses everything (fail closed)', async () => {
+  config.whopWebhookSecret = '';
+  const req = mockReq({ url: '/api/webhooks/whop', body: '{}' });
+  const res = mockRes();
+  await routes.handle(req, res);
+  assert.equal(res.status, 503);
+});
+
+test('whop webhook: bad signature is refused before the body is trusted', async () => {
+  config.whopWebhookSecret = 'ws_testsecret';
+  const req = mockReq({ url: '/api/webhooks/whop', body: '{"id":"msg_1","type":"payment.succeeded","data":{}}' });
+  req.headers['webhook-id'] = 'msg_1';
+  req.headers['webhook-timestamp'] = String(Math.floor(Date.now() / 1000));
+  req.headers['webhook-signature'] = 'v1,AAAA';
+  const res = mockRes();
+  await routes.handle(req, res);
+  assert.equal(res.status, 401);
+});

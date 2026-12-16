@@ -41,6 +41,18 @@ const config = {
   // secret in Portainer before going live, then turn signing on in
   // Gumroad). Never log it.
   gumroadPingSecret: env('GUMROAD_PING_SECRET', ''),
+  // Whop payments (16 Dec 2026): Whop signs JSON webhooks with this
+  // ws_... secret. Empty = the endpoint refuses everything (fail
+  // closed). Plan/variant IDs map a Whop plan to Regular/Plus; the
+  // test list is only for the hidden $1 test product and must be
+  // emptied after the test. Never log the secret.
+  whopWebhookSecret: env('WHOP_WEBHOOK_SECRET', ''),
+  whopProductIds: env('WHOP_PRODUCT_IDS', ''),
+  whopRegularPlanIds: env('WHOP_REGULAR_PLAN_IDS', ''),
+  whopPlusPlanIds: env('WHOP_PLUS_PLAN_IDS', ''),
+  whopRegularYearlyPlanIds: env('WHOP_REGULAR_YEARLY_PLAN_IDS', ''),
+  whopPlusYearlyPlanIds: env('WHOP_PLUS_YEARLY_PLAN_IDS', ''),
+  whopTestPlanIds: env('WHOP_TEST_PLAN_IDS', ''),
   // Sending in forwarding mode: 'postfix' (our own Postfix on the Oracle
   // server, SMTP to localhost:25), 'ses' (Amazon SES over SMTP) or
   // 'oracle' (Oracle Email Delivery over SMTP, port 587 STARTTLS).

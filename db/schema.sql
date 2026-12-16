@@ -183,3 +183,28 @@ CREATE TABLE IF NOT EXISTS gumroad_sales (
 );
 CREATE INDEX IF NOT EXISTS idx_gumroad_sales_email ON gumroad_sales (email);
 CREATE INDEX IF NOT EXISTS idx_gumroad_sales_received ON gumroad_sales (received_at DESC);
+
+-- Whop payments (16 Dec 2026): one row per Whop webhook event.
+-- Whop POSTs signed JSON to /api/webhooks/whop; payment.succeeded
+-- turns the plan on by buyer email. Delivery is at-least-once, so
+-- webhook_id is the dedupe key. status: received | matched |
+-- unmatched | refunded | cancelled | ignored.
+CREATE TABLE IF NOT EXISTS whop_events (
+  webhook_id     TEXT PRIMARY KEY,
+  event_type     TEXT NOT NULL,
+  payment_id     TEXT,
+  membership_id  TEXT,
+  email          TEXT,
+  amount_cents   INTEGER,
+  currency       TEXT,
+  product_id     TEXT,
+  variant_id     TEXT,
+  customer_id    UUID REFERENCES customers(id) ON DELETE SET NULL,
+  plan_id        TEXT,
+  billing_cycle  TEXT,
+  status         TEXT NOT NULL DEFAULT 'received',
+  received_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_whop_events_payment ON whop_events (payment_id);
+CREATE INDEX IF NOT EXISTS idx_whop_events_membership ON whop_events (membership_id);
+CREATE INDEX IF NOT EXISTS idx_whop_events_received ON whop_events (received_at DESC);
