@@ -406,3 +406,19 @@ test('whop webhook: bad signature is refused before the body is trusted', async 
   await routes.handle(req, res);
   assert.equal(res.status, 401);
 });
+
+test('whop webhook: sandbox secret verifies against the sandbox profile', async () => {
+  config.whopWebhookSecret = 'ws_prodsecret';
+  config.whopSandboxWebhookSecret = 'ws_sandboxsecret';
+  const body = '{"id":"msg_sb","type":"payment.succeeded"}'; // no data -> 400 after signature passes
+  const ts = String(Math.floor(Date.now() / 1000));
+  const sig = crypto.createHmac('sha256', 'ws_sandboxsecret').update(`msg_sb.${ts}.`).update(Buffer.from(body)).digest('base64');
+  const req = mockReq({ url: '/api/webhooks/whop', body });
+  req.headers['webhook-id'] = 'msg_sb';
+  req.headers['webhook-timestamp'] = ts;
+  req.headers['webhook-signature'] = `v1,${sig}`;
+  const res = mockRes();
+  await routes.handle(req, res);
+  assert.equal(res.status, 400, 'signature passed; body rejected for missing data');
+  config.whopSandboxWebhookSecret = '';
+});

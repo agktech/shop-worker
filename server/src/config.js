@@ -60,6 +60,17 @@ const config = {
   whopRegularYearlyPlanIds: env('WHOP_REGULAR_YEARLY_PLAN_IDS', ''),
   whopPlusYearlyPlanIds: env('WHOP_PLUS_YEARLY_PLAN_IDS', ''),
   whopTestPlanIds: env('WHOP_TEST_PLAN_IDS', ''),
+  // Whop Sandbox (16 Dec 2026, Asif's word: test without payment
+  // first). Separate sandbox account, secret, read-only key and plan
+  // IDs. The route picks the profile whose secret verifies, so
+  // sandbox and production can run side by side; empty the sandbox
+  // values after the test to close it.
+  whopSandboxWebhookSecret: env('WHOP_SANDBOX_WEBHOOK_SECRET', ''),
+  whopSandboxApiKey: env('WHOP_SANDBOX_API_KEY', ''),
+  whopSandboxApiBaseUrl: env('WHOP_SANDBOX_API_BASE_URL', 'https://sandbox-api.whop.com/api/v1'),
+  whopSandboxProductIds: env('WHOP_SANDBOX_PRODUCT_IDS', ''),
+  whopSandboxRegularPlanIds: env('WHOP_SANDBOX_REGULAR_PLAN_IDS', ''),
+  whopSandboxPlusPlanIds: env('WHOP_SANDBOX_PLUS_PLAN_IDS', ''),
   // Sending in forwarding mode: 'postfix' (our own Postfix on the Oracle
   // server, SMTP to localhost:25), 'ses' (Amazon SES over SMTP) or
   // 'oracle' (Oracle Email Delivery over SMTP, port 587 STARTTLS).

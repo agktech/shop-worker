@@ -248,10 +248,31 @@ async function handle(req, res) {
     if (path === '/api/webhooks/whop' && req.method === 'POST') {
       const rawBody = await readRawBody(req).catch(() => null);
       if (rawBody === null) return json(res, 400, { error: 'bad body' });
-      const sig = whopPayments.verifyWhopSignature(config.whopWebhookSecret, rawBody, req.headers);
-      if (!sig.ok) {
-        console.log(`[whop] rejected webhook: ${sig.reason}`);
-        return json(res, sig.status || 401, { error: sig.reason });
+      // Production and Sandbox have separate secrets; whichever one
+      // verifies chooses the profile (API key, base URL, plan IDs).
+      const profiles = [
+        { name: 'production', secret: config.whopWebhookSecret, apiKey: config.whopApiKey,
+          apiBaseUrl: config.whopApiBaseUrl, productIds: config.whopProductIds,
+          regularPlanIds: config.whopRegularPlanIds, plusPlanIds: config.whopPlusPlanIds,
+          regularYearlyPlanIds: config.whopRegularYearlyPlanIds,
+          plusYearlyPlanIds: config.whopPlusYearlyPlanIds, testPlanIds: config.whopTestPlanIds },
+        { name: 'sandbox', secret: config.whopSandboxWebhookSecret, apiKey: config.whopSandboxApiKey,
+          apiBaseUrl: config.whopSandboxApiBaseUrl, productIds: config.whopSandboxProductIds,
+          regularPlanIds: config.whopSandboxRegularPlanIds, plusPlanIds: config.whopSandboxPlusPlanIds,
+          regularYearlyPlanIds: '', plusYearlyPlanIds: '', testPlanIds: '' },
+      ];
+      let profile = null;
+      let sig = null;
+      for (const candidate of profiles) {
+        if (!candidate.secret) continue;
+        const attempt = whopPayments.verifyWhopSignature(candidate.secret, rawBody, req.headers);
+        if (attempt.ok) { profile = candidate; sig = attempt; break; }
+        sig = attempt;
+      }
+      if (!profile) {
+        const reason = sig ? sig.reason : 'webhook secret is not set';
+        console.log(`[whop] rejected webhook: ${reason}`);
+        return json(res, sig ? (sig.status || 401) : 503, { error: reason });
       }
       let envelope;
       try { envelope = JSON.parse(rawBody.toString('utf8')); }
@@ -259,16 +280,10 @@ async function handle(req, res) {
       let result;
       try {
         result = await whopPayments.processWhopEvent(db, envelope, {
-          productIds: config.whopProductIds,
-          regularPlanIds: config.whopRegularPlanIds,
-          plusPlanIds: config.whopPlusPlanIds,
-          regularYearlyPlanIds: config.whopRegularYearlyPlanIds,
-          plusYearlyPlanIds: config.whopPlusYearlyPlanIds,
-          testPlanIds: config.whopTestPlanIds,
-          apiKey: config.whopApiKey,
-          apiBaseUrl: config.whopApiBaseUrl,
+          ...profile,
           apiVersionDate: config.whopApiVersionDate,
         });
+        result.profile = profile.name;
       } catch (e) {
         // A genuine failure: answer 500 so Whop retries the delivery.
         console.error('[whop] webhook failed', e.message);
