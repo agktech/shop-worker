@@ -69,9 +69,22 @@
     .stats { grid-template-columns: repeat(2, 1fr); }
     .grid { grid-template-columns: 1fr; }
   }
+
+/* Simple human look (19 Dec 2026, Asif approved sample) */
+body{background:#f4f6f5!important;color:#17211d}
+.topbar{position:sticky;top:0;z-index:50;background:#0b3d3a;color:#fff;display:flex;justify-content:space-between;align-items:center;padding:12px 18px}
+.topbar .logo2{font-weight:800;font-size:18px}.topbar .logo2 span{color:#2dd4bf}
+.topbar button{border:1px solid #ffffff66;background:transparent;color:#fff;padding:8px 16px;border-radius:999px;font-weight:700;cursor:pointer;font-size:14px}
+.tabbar{display:flex;background:#fff;border:1px solid #e2e8e4;border-radius:16px;overflow:hidden;margin:14px 0}
+.tabbar button{flex:1;background:none;border:0;padding:12px 4px;font-size:14px;font-weight:700;color:#5b6b64;cursor:pointer}
+.tabbar button.on{color:#0b7a6e;background:#eef7f4}
+.card{border-radius:16px!important;border:1px solid #e2e8e4!important;box-shadow:none!important}
+.stat{border-radius:16px!important;box-shadow:none!important}
+@media(max-width:860px){.tabbar{position:fixed;left:0;right:0;bottom:0;margin:0;border-radius:0;z-index:50}body{padding-bottom:64px}}
 </style>
 </head>
 <body>
+<div class="topbar"><div class="logo2">Shop<span>Worker</span> · Owner</div><button id="top-logout" type="button">Log out</button></div>
 <div class="app">
   <aside class="sidebar">
     <div class="logo">Shop <span>Worker</span></div>
@@ -96,21 +109,21 @@
     <div id="view-app" style="display:none;">
       <header>
         <div>
-          <h1>Owner Dashboard</h1>
+          <h1 id="owner-headline">Home</h1>
           <p id="date-line">All customers in one place</p>
         </div>
         <span class="owner-badge">Owner only</span>
       </header>
 
       <div class="stats">
-        <div class="stat"><small>Total customers</small><strong id="stat-total">0</strong><span id="stat-total-sub">…</span></div>
-        <div class="stat"><small>Paying customers</small><strong id="stat-paying">0</strong><span id="stat-paying-sub">…</span></div>
+        <div class="stat"><small>Shops</small><strong id="stat-total">0</strong><span id="stat-total-sub">…</span></div>
+        <div class="stat"><small>Paying</small><strong id="stat-paying">0</strong><span id="stat-paying-sub">…</span></div>
         <div class="stat"><small>Summaries this month</small><strong id="stat-summaries">0</strong><span>Across all customers</span></div>
-        <div class="stat"><small>Revenue this month</small><strong id="stat-revenue">$0</strong><span id="stat-revenue-sub">No payments yet (Phase 1)</span></div>
+        <div class="stat"><small>Money this month</small><strong id="stat-revenue">$0</strong><span id="stat-revenue-sub">No payments yet (Phase 1)</span></div>
       </div>
 
       <section class="card">
-        <h2>Customers</h2>
+        <h2>Shops</h2>
         <p class="sub">Block stops their summaries at once. Unblock starts them again.</p>
         <div class="table-wrap">
           <table>
@@ -122,14 +135,14 @@
 
       <div class="grid">
         <section class="card">
-          <h2>Revenue</h2>
+          <h2>Money</h2>
           <p class="sub">This month</p>
           <div style="margin-top:8px;" id="revenue-body">
             <div class="rev-row"><span>No payments yet</span><b>$0</b></div>
           </div>
         </section>
         <section class="card">
-          <h2>Needs attention</h2>
+          <h2>Needs you</h2>
           <p class="sub" id="attention-body" style="line-height:1.7;">Nothing needs attention.</p>
         </section>
       </div>
@@ -157,7 +170,7 @@
       </section>
 
       <section class="card">
-        <h2>Diagnostics</h2>
+        <h2>Health checks</h2>
         <p class="sub">If a mail goes missing, copy this and paste it to Muse — it shows what the server saw, so the cause is found in minutes.</p>
         <div class="diag-actions">
           <button class="btn btn-teal" type="button" id="diag-copy">Copy diagnostics</button>
@@ -182,7 +195,7 @@
       </section>
 
       <section class="card">
-        <h2>Forwarding check</h2>
+        <h2>Is email arriving?</h2>
         <p class="sub">Decides what happens to mail that did not come through a shop's Gmail forwarding.</p>
         <div class="diag-actions">
           <button class="btn btn-ghost" type="button" id="fwc-log">Log (off)</button>
@@ -493,6 +506,37 @@
   S.el('fwc-log').addEventListener('click', function () { setFwc('log'); });
   S.el('fwc-enforce').addEventListener('click', function () { setFwc('enforce'); });
   load();
+})();
+</script>
+
+<script>
+// Owner tabs: Home / Shops / Money / Checks (19 Dec 2026). Front only.
+(function(){
+ var app=document.getElementById('view-app'); if(!app) return;
+ var bar=document.createElement('div'); bar.className='tabbar';
+ var tabs=[['home','Home'],['shops','Shops'],['money','Money'],['checks','Checks']];
+ bar.innerHTML=tabs.map(function(t,i){return '<button type="button" data-t="'+t[0]+'" class="'+(i==0?'on':'')+'">'+t[1]+'</button>'}).join('');
+ var header=app.querySelector('header'); header.after(bar);
+ var secs=[].slice.call(app.querySelectorAll(':scope > section.card'));
+ var grid=app.querySelector(':scope > .grid');
+ var stats=app.querySelector(':scope > .stats');
+ var panels={};
+ tabs.forEach(function(t){var d=document.createElement('div');d.dataset.panel=t[0];d.style.display=t[0]=='home'?'':'none';bar.after(d);panels[t[0]]=d;});
+ // order in DOM: customers, grid(revenue+attention), gumroad, whop, diagnostics, forwarding
+ if(stats) panels.home.appendChild(stats);
+ if(grid){var cards=[].slice.call(grid.querySelectorAll('section.card')); if(cards[1])panels.home.appendChild(cards[1]); if(cards[0])panels.money.appendChild(cards[0]); grid.remove();}
+ if(secs[0])panels.shops.appendChild(secs[0]);
+ if(secs[1])panels.money.appendChild(secs[1]);
+ if(secs[2])panels.money.appendChild(secs[2]);
+ if(secs[3])panels.checks.appendChild(secs[3]);
+ if(secs[4])panels.checks.appendChild(secs[4]);
+ var titles={home:'Home',shops:'Shops',money:'Money',checks:'Checks'};
+ bar.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;
+  tabs.forEach(function(t){panels[t[0]].style.display=t[0]==b.dataset.t?'':'none';});
+  bar.querySelectorAll('button').forEach(function(x){x.classList.toggle('on',x===b);});
+  document.getElementById('owner-headline').textContent=titles[b.dataset.t]; window.scrollTo(0,0);});
+ var lo=document.getElementById('top-logout');
+ lo.addEventListener('click',async function(){try{await fetch((window.SW_API_BASE||'')+'/api/auth/logout',{method:'POST',credentials:'include'});}catch(e){} location.href='/';});
 })();
 </script>
 </body>

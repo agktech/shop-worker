@@ -145,9 +145,22 @@
   .guide-imgs img { width: 100%; border: 1px solid #e2e8f0; border-radius: 10px; display: block; }
   .guide-imgs figcaption { font-size: 13px; font-weight: 700; margin-top: 6px; line-height: 1.4; }
   @media (max-width: 860px) { .guide-imgs { grid-template-columns: 1fr; } }
+
+/* Simple human look (19 Dec 2026, Asif approved sample) */
+body{background:#f4f6f5!important;color:#17211d}
+.topbar{position:sticky;top:0;z-index:50;background:#0b3d3a;color:#fff;display:flex;justify-content:space-between;align-items:center;padding:12px 18px}
+.topbar .logo2{font-weight:800;font-size:18px}.topbar .logo2 span{color:#2dd4bf}
+.topbar button{border:1px solid #ffffff66;background:transparent;color:#fff;padding:8px 16px;border-radius:999px;font-weight:700;cursor:pointer;font-size:14px}
+.tabbar{display:flex;background:#fff;border:1px solid #e2e8e4;border-radius:16px;overflow:hidden;margin:14px 0}
+.tabbar button{flex:1;background:none;border:0;padding:12px 4px;font-size:14px;font-weight:700;color:#5b6b64;cursor:pointer}
+.tabbar button.on{color:#0b7a6e;background:#eef7f4}
+.card{border-radius:16px!important;border:1px solid #e2e8e4!important;box-shadow:none!important}
+.stat{border-radius:16px!important;box-shadow:none!important}
+@media(max-width:860px){.tabbar{position:fixed;left:0;right:0;bottom:0;margin:0;border-radius:0;z-index:50}body{padding-bottom:64px}}
 </style>
 </head>
 <body>
+<div class="topbar"><div class="logo2">Shop<span>Worker</span></div><button id="top-logout" type="button">Log out</button></div>
 <div class="app">
   <aside class="sidebar">
     <div class="logo">Shop <span>Worker</span></div>
@@ -266,7 +279,16 @@
 
       </div>
 
-            <div id="view-settings" style="display:none;">
+            <div id="view-plan" style="display:none;">
+        <h1>My plan</h1>
+        <section class="card"><div id="my-plan-body"><p>Loading your plan…</p></div>
+        <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;border-top:1px solid #eef2ef;padding-top:14px;margin-top:14px;flex-wrap:wrap;">
+          <div><b>Cancel plan</b><p style="margin:4px 0;color:#5b6b64;font-size:14px;">Plan stays till your paid date ends. Then it stops. Your orders stay saved.</p></div>
+          <span><a class="btn btn-ghost" href="https://whop.com/@me/settings/memberships/" target="_blank" rel="noopener" style="text-decoration:none;">Cancel on Whop</a>
+          <a class="btn btn-ghost" href="https://app.gumroad.com/library" target="_blank" rel="noopener" style="text-decoration:none;">Cancel on Gumroad</a></span>
+        </div></section>
+      </div>
+      <div id="view-settings" style="display:none;">
 
       <button class="btn btn-teal back-btn" id="back-dashboard" type="button">&larr; Back to Dashboard</button>
 
@@ -1075,6 +1097,46 @@
   })();
 
   load();
+})();
+</script>
+
+<script>
+// Shop tabs: Today / Orders / Setup / My plan (19 Dec 2026). Front only.
+(function(){
+ function rename(){
+  document.querySelectorAll('#nav-dashboard,#mobile-nav [data-view="dashboard"]').forEach(function(a){a.textContent='Today';});
+  document.querySelectorAll('#nav-settings,#mobile-nav [data-view="settings"]').forEach(function(a){a.textContent='Setup';});
+  document.querySelectorAll('a[href="/pricing.html"]').forEach(function(a){a.textContent='My plan';a.href='#plan';a.dataset.plan='1';});
+ }
+ rename();
+ document.querySelectorAll('#mobile-nav, .sidebar .nav').forEach(function(nav){
+  var first=nav.querySelector('[data-view="dashboard"]'); if(!first) return;
+  var o=document.createElement('a'); o.href='#orders'; o.textContent='Orders'; o.setAttribute('data-orders','1');
+  first.after(o);
+  var plan=nav.querySelector('a[data-plan]'), setup=nav.querySelector('[data-view="settings"]');
+  if(plan&&setup) setup.after(plan);});
+ function showPlan(){
+  ['view-dashboard','view-settings'].forEach(function(id){var e=document.getElementById(id);if(e)e.style.display='none';});
+  var v=document.getElementById('view-plan'); if(v)v.style.display='';
+  var pc=document.getElementById('plan-card');
+  var body=document.getElementById('my-plan-body');
+  if(pc&&body&&pc.style.display!=='none') body.innerHTML=pc.innerHTML+'<p style="margin-top:10px;"><a class="btn btn-teal" href="/pricing.html" style="text-decoration:none;">See plans and prices</a></p>';
+  else if(body) body.innerHTML='<p>Free trial or no plan yet.</p><p><a class="btn btn-teal" href="/pricing.html" style="text-decoration:none;">See plans and prices</a></p>';
+ }
+ document.addEventListener('click',function(e){
+  var od=e.target.closest('a[data-orders]');
+  if(od){e.preventDefault();var vp=document.getElementById('view-plan');if(vp)vp.style.display='none';
+   var dash=document.querySelector('#mobile-nav [data-view="dashboard"], .sidebar [data-view="dashboard"]'); if(dash)dash.click();
+   setTimeout(function(){var b=document.getElementById('tab-btn-orders');if(b)b.click();},80);return;}
+  var a=e.target.closest('a[data-plan]'); if(a){e.preventDefault();showPlan();return;}
+  var d=e.target.closest('[data-view="dashboard"]');
+  if(d){var v=document.getElementById('view-plan');if(v)v.style.display='none';
+   setTimeout(function(){var b=document.getElementById('tab-btn-summary');if(b)b.click();},50);}
+  var st=e.target.closest('[data-view="settings"]');
+  if(st){var v2=document.getElementById('view-plan');if(v2)v2.style.display='none';}
+ },true);
+ var lo=document.getElementById('top-logout');
+ lo.addEventListener('click',async function(){try{await fetch((window.SW_API_BASE||'')+'/api/auth/logout',{method:'POST',credentials:'include'});}catch(e){} location.href='/';});
 })();
 </script>
 </body>
