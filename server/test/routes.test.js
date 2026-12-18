@@ -231,7 +231,7 @@ test('webhook: a malformed ping (no sale_id/email) is 400, never a crash', async
   assert.equal(res.body.error, 'missing sale_id or email');
 });
 
-test('webhook: no secret set accepts the ping unsigned (testing mode)', async () => {
+test('webhook: no secret set refuses the ping (fail closed, 18 Dec 2026)', async () => {
   const body = 'sale_id=sale-1&email=shop%40gmail.com&price=1800';
   const orig = payments.processPing;
   const savedSecret = config.gumroadPingSecret;
@@ -239,8 +239,7 @@ test('webhook: no secret set accepts the ping unsigned (testing mode)', async ()
   config.gumroadPingSecret = '';
   try {
     const res = await callWebhook(body, undefined);
-    assert.equal(res.status, 200);
-    assert.equal(res.body.action, 'activated');
+    assert.equal(res.status, 503);
   } finally {
     payments.processPing = orig;
     config.gumroadPingSecret = savedSecret;

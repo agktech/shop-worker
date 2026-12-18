@@ -217,9 +217,10 @@ async function handle(req, res) {
         return json(res, sig.status || 401, { error: sig.reason });
       }
       if (sig.unsigned) {
-        // Signing is off (no GUMROAD_PING_SECRET yet): accept the ping
-        // for testing, but say so — the secret must be set before live.
-        console.log('[gumroad] ping accepted without a signature — GUMROAD_PING_SECRET is not set');
+        // Fail closed (18 Dec 2026): no secret set = refuse every ping,
+        // same as Whop. An unsigned ping must never turn a plan on.
+        console.log('[gumroad] ping refused — GUMROAD_PING_SECRET is not set');
+        return json(res, 503, { error: 'webhook secret is not set' });
       }
       const fields = payments.parsePingBody(rawBody);
       // Gumroad's own test ping: log it, answer 200, turn nothing on.
