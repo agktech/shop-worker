@@ -195,6 +195,23 @@ async function activateVerified(db, setStatus, email, mapping, data, envelope) {
   };
 }
 
+// Find the matched payment row for a refund/dispute/cancel, by
+// payment id first, then membership id, then buyer email. Sandbox
+// payloads (18 Dec 2026) showed ids can sit in different fields, so
+// one missing id must not leave a refunded shop still active.
+async function findSale(db, { paymentId, membershipId, email }) {
+  const { rows } = await db.query(
+    `SELECT customer_id, billing_cycle, payment_id, membership_id FROM whop_events
+      WHERE event_type='payment.succeeded' AND customer_id IS NOT NULL
+        AND (($1::text IS NOT NULL AND payment_id=$1)
+          OR ($2::text IS NOT NULL AND membership_id=$2)
+          OR ($3::text IS NOT NULL AND lower(email)=lower($3)))
+      ORDER BY (payment_id=$1) DESC, received_at DESC LIMIT 1`,
+    [paymentId || null, membershipId || null, email || null],
+  );
+  return rows[0] || null;
+}
+
 // Process one verified Whop event envelope { id, type, data }.
 // Never throws for bad input. Returns { ok:true, duplicate:true } for
 // a redelivery of the same webhook-id.
@@ -204,10 +221,10 @@ async function processWhopEvent(db, envelope, options = {}) {
   const data = envelope?.data && typeof envelope.data === 'object' ? envelope.data : null;
   if (!webhookId || !type || !data) return { ok: false, reason: 'missing id, type or data' };
 
-  const paymentId = (type.startsWith('refund.') || type.startsWith('dispute.'))
-    ? String(data.payment?.id || '')
-    : String(data.id && String(data.id).startsWith('pay_') ? data.id : (data.payment_id || ''));
-  const membershipId = String(data.membership_id || data.payment?.membership?.id
+  const paymentId = String(data.payment?.id || data.payment_id
+    || (String(data.id || '').startsWith('pay_') ? data.id : '') || '');
+  const membershipId = String(data.membership_id || data.membership?.id
+    || data.payment?.membership_id || data.payment?.membership?.id
     || (String(data.id || '').startsWith('mem_') ? data.id : '') || '');
   const email = emailForEvent(data);
   const amountCents = moneyToCents(data.total ?? data.usd_total ?? data.subtotal ?? data.amount);
@@ -263,22 +280,21 @@ async function processWhopEvent(db, envelope, options = {}) {
       await setStatus('unmatched');
       return { ok: true, action: 'unmatched', reason: 'unknown Whop plan or price — no plan matches' };
     }
+    await db.query(
+      `UPDATE whop_events SET email=COALESCE($1,email),
+         membership_id=COALESCE($2,membership_id) WHERE webhook_id=$3`,
+      [apiEmail || null, verified.payment.membership_id || membershipId || null, webhookId],
+    );
     return activateVerified(db, setStatus, apiEmail, apiMapping, data, envelope);
   }
 
   if (type === 'dispute.created' || type === 'dispute.updated') {
     await setStatus('disputed');
-    const disputePaymentId = paymentId || String(data.payment_id || '');
-    if (!disputePaymentId) return { ok: true, action: 'disputed', note: 'no payment id' };
-    const { rows } = await db.query(
-      `SELECT customer_id, billing_cycle FROM whop_events
-        WHERE payment_id=$1 AND event_type='payment.succeeded'`, [disputePaymentId],
-    );
-    await db.query(
+    const sale = await findSale(db, { paymentId, membershipId, email });
+    if (sale?.payment_id) await db.query(
       `UPDATE whop_events SET status='disputed'
-        WHERE payment_id=$1 AND event_type='payment.succeeded'`, [disputePaymentId],
+        WHERE payment_id=$1 AND event_type='payment.succeeded'`, [sale.payment_id],
     );
-    const sale = rows[0];
     if (!sale?.customer_id) return { ok: true, action: 'disputed' };
     const graceUntil = await endPaidPeriod(db, sale.customer_id, sale.billing_cycle);
     return { ok: true, action: 'disputed', customerId: sale.customer_id, graceUntil: graceUntil.toISOString() };
@@ -287,22 +303,16 @@ async function processWhopEvent(db, envelope, options = {}) {
 
   if (type === 'refund.created' || type === 'refund.updated') {
     const refundStatus = String(data.status || '').toLowerCase();
-    if (refundStatus && !['succeeded', 'completed', 'paid'].includes(refundStatus)) {
+    if (refundStatus && ['failed', 'cancelled', 'canceled', 'rejected'].includes(refundStatus)) {
       await setStatus('received');
       return { ok: true, action: 'ignored', reason: `refund status is ${refundStatus}` };
     }
     await setStatus('refunded');
-    if (!paymentId) return { ok: true, action: 'refunded', note: 'no payment id' };
-    // Mark the payment row refunded and end that shop's paid period.
-    const { rows } = await db.query(
-      `SELECT customer_id, billing_cycle FROM whop_events
-        WHERE payment_id=$1 AND event_type='payment.succeeded'`, [paymentId],
-    );
-    await db.query(
+    const sale = await findSale(db, { paymentId, membershipId, email });
+    if (sale?.payment_id) await db.query(
       `UPDATE whop_events SET status='refunded'
-        WHERE payment_id=$1 AND event_type='payment.succeeded'`, [paymentId],
+        WHERE payment_id=$1 AND event_type='payment.succeeded'`, [sale.payment_id],
     );
-    const sale = rows[0];
     if (!sale?.customer_id) return { ok: true, action: 'refunded' };
     const graceUntil = await endPaidPeriod(db, sale.customer_id, sale.billing_cycle);
     return { ok: true, action: 'refunded', customerId: sale.customer_id, graceUntil: graceUntil.toISOString() };
@@ -328,13 +338,7 @@ async function processWhopEvent(db, envelope, options = {}) {
     }
     if (lostAccess) {
       await setStatus('cancelled');
-      if (!membershipId) return { ok: true, action: 'cancelled', note: 'no membership id' };
-      const { rows } = await db.query(
-        `SELECT customer_id, billing_cycle FROM whop_events
-          WHERE membership_id=$1 AND event_type='payment.succeeded' AND customer_id IS NOT NULL
-          ORDER BY received_at DESC LIMIT 1`, [membershipId],
-      );
-      const sale = rows[0];
+      const sale = await findSale(db, { paymentId, membershipId, email });
       if (!sale?.customer_id) return { ok: true, action: 'cancelled' };
       const graceUntil = await endPaidPeriod(db, sale.customer_id, sale.billing_cycle);
       return { ok: true, action: 'cancelled', customerId: sale.customer_id, graceUntil: graceUntil.toISOString() };

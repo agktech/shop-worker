@@ -27,6 +27,11 @@ function fakeDb() {
       if (sql.includes("event_type LIKE 'refund.%'")) {
         return { rows: db.events.filter((e) => e.payment_id === params[0] && e.event_type.startsWith('refund.') && e.status === 'refunded').map((e) => ({ webhook_id: e.webhook_id })) };
       }
+      if (sql.includes('SET email=COALESCE')) {
+        const e = db.events.find((x) => x.webhook_id === params[2]);
+        if (e) { e.email = params[0] || e.email; e.membership_id = params[1] || e.membership_id; }
+        return { rows: [] };
+      }
       if (sql.includes('UPDATE whop_events SET status=$1')) {
         const e = db.events.find((x) => x.webhook_id === params[2]);
         if (e) { e.status = params[0]; if (params[1]) e.customer_id = params[1]; }
@@ -37,12 +42,13 @@ function fakeDb() {
           .sort((a, b) => b.received_at - a.received_at);
         return { rows: rows.length ? [{ webhook_id: rows[0].webhook_id }] : [] };
       }
-      if (sql.includes('SELECT customer_id, billing_cycle FROM whop_events')) {
-        const byPayment = sql.includes('payment_id=$1');
-        const rows = db.events.filter((e) => (byPayment ? e.payment_id === params[0] : e.membership_id === params[0])
-          && e.event_type === 'payment.succeeded' && (byPayment || e.customer_id))
+      if (sql.includes('SELECT customer_id, billing_cycle, payment_id, membership_id FROM whop_events')) {
+        const [pid, mid, em] = params;
+        const rows = db.events.filter((e) => e.event_type === 'payment.succeeded' && e.customer_id
+          && ((pid && e.payment_id === pid) || (mid && e.membership_id === mid)
+            || (em && (e.email || '').toLowerCase() === em.toLowerCase())))
           .sort((a, b) => b.received_at - a.received_at);
-        return { rows: rows.length ? [{ customer_id: rows[0].customer_id, billing_cycle: rows[0].billing_cycle }] : [] };
+        return { rows: rows.length ? [{ customer_id: rows[0].customer_id, billing_cycle: rows[0].billing_cycle, payment_id: rows[0].payment_id, membership_id: rows[0].membership_id }] : [] };
       }
       if (sql.includes("UPDATE whop_events SET status='refunded'")) {
         db.events.filter((e) => e.payment_id === params[0] && e.event_type === 'payment.succeeded')
@@ -261,4 +267,22 @@ test('legacy event names normalize; dispute ends the paid period', async () => {
   const res = await whop.processWhopEvent(db, { id: 'msg_x', type: 'dispute.created', data: { id: 'dp_1', payment: { id: 'pay_1' } } }, OPTS);
   assert.equal(res.action, 'disputed');
   assert.ok(new Date(shop.paid_until).getTime() <= Date.now() + 1000);
+});
+
+test('sandbox shapes: refund with payment_id field + pending status ends paid period; immediate cancel by email fallback', async () => {
+  const db = fakeDb();
+  const shop = addShop(db);
+  await whop.processWhopEvent(db, paymentEvent(), OPTS);
+  assert.equal(shop.status, 'active');
+  const res = await whop.processWhopEvent(db, { id: 'msg_rf2', type: 'refund.created', data: { id: 'rf_2', status: 'pending', payment_id: 'pay_1', membership_id: 'mem_1', amount: { amount: '18.00' } } }, OPTS);
+  assert.equal(res.action, 'refunded');
+  assert.ok(new Date(shop.paid_until).getTime() <= Date.now() + 1000, 'paid period ended');
+  assert.ok(new Date(shop.grace_until).getTime() > Date.now(), 'grace kept');
+
+  const db2 = fakeDb();
+  const shop2 = addShop(db2);
+  await whop.processWhopEvent(db2, paymentEvent(), OPTS);
+  const cancel = await whop.processWhopEvent(db2, { id: 'msg_cx', type: 'membership.updated', data: { id: 'mem_unknown', status: 'cancelled', cancel_at_period_end: false, customer_email: 'shop@gmail.com' } }, OPTS);
+  assert.equal(cancel.action, 'cancelled');
+  assert.ok(new Date(shop2.paid_until).getTime() <= Date.now() + 1000);
 });
